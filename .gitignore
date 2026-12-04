@@ -1,0 +1,25 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
+crash.log
+# Секреты
+*.pem
+*.key
+key.json
+authorized_key.json
+.env
+task
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+# IDE
+.idea/
+.vscode/
+.DS_Store

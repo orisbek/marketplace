@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mp
+      POSTGRES_PASSWORD: mp
+      POSTGRES_DB: mp
+    ports: ["5432:5432"]
+  catalog:
+    build: ./services/catalog
+    environment:
+      SERVICE_NAME: catalog
+      DATABASE_URL: postgresql+psycopg://mp:mp@db:5432/mp
+    ports: ["8001:8000"]
+    depends_on: [db]
+  orders:
+    build: ./services/orders
+    environment:
+      SERVICE_NAME: orders
+      DATABASE_URL: postgresql+psycopg://mp:mp@db:5432/mp
+      CATALOG_URL: http://catalog:8000
+    ports: ["8002:8000"]
+    depends_on: [db]
+  reviews:
+    build: ./services/reviews
+    environment:
+      SERVICE_NAME: reviews
+      DATABASE_URL: postgresql+psycopg://mp:mp@db:5432/mp
+      CATALOG_URL: http://catalog:8000
+    ports: ["8003:8000"]
+    depends_on: [db]
