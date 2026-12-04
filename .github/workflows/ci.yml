@@ -9,6 +9,7 @@ jobs:
   lint-test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         service: [catalog, orders, reviews]
     defaults:
@@ -21,7 +22,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: pytest
+      - run: python -m pytest
 
   terraform-check:
     runs-on: ubuntu-latest
