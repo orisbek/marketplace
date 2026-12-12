@@ -23,6 +23,21 @@ provider "yandex" {
   zone      = var.zone
 }
 
-# Подключение модулей добавляется по мере готовности:
-# module "iam" { source = "../../modules/iam" ... }
-# module "vpc" { source = "../../modules/vpc" ... }
+# Сервисные аккаунты и роли
+module "iam" {
+  source    = "../../modules/iam"
+  folder_id = var.folder_id
+  env       = var.env
+}
+
+# Сеть, подсети, NAT
+module "vpc" {
+  source = "../../modules/vpc"
+  env    = var.env
+}
+
+# Container Registry
+module "registry" {
+  source = "../../modules/registry"
+  env    = var.env
+}
