@@ -1,0 +1,9 @@
+# Общие правила ruff для сервисов и функций (ruff ищет конфиг вверх по дереву)
+target-version = "py312"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[lint.isort]
+known-first-party = ["app"]

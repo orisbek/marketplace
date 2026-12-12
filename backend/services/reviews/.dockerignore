@@ -1,0 +1,6 @@
+# В образ нужны только requirements.txt и app/
+*
+!requirements.txt
+!app/
+**/__pycache__
+**/*.pyc
