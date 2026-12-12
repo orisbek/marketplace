@@ -6,7 +6,7 @@ terraform {
 
   backend "s3" {
     endpoints = { s3 = "https://storage.yandexcloud.net" }
-    bucket    = "REPLACE_WITH_STATE_BUCKET"
+    bucket    = "mp-tfstate-orisbek-2026"
     region    = "ru-central1"
     key       = "prod/terraform.tfstate"
 
