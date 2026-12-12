@@ -13,19 +13,22 @@ Production-grade инфраструктура в Yandex Cloud. Команда: 3
 infra/bootstrap        Terraform: бакет для state (локальный state, один раз)
 infra/modules/         iam, vpc, k8s, db, storage, functions, alb, monitoring
 infra/environments/    dev, prod
-services/              catalog, orders, reviews (FastAPI)
-functions/moderation   Cloud Function: SafeSearch
-k8s/                   манифесты Kubernetes
+backend/services/      catalog, orders, reviews (FastAPI)
+backend/db/init/       SQL-схема БД + тестовые данные
+backend/functions/     Cloud Function moderation: SafeSearch
+devops/k8s/            манифесты Kubernetes
 .github/workflows/     CI/CD
-load-tests/            k6
-docs/                  API, схема, FinOps, лог использования ИИ
+devops/load-tests/     k6
+frontend/              React (Vite)
+docs/                  API, схема БД, FinOps, лог использования ИИ
 ```
 
 ## Локальный запуск
 ```
 docker compose up --build
 ```
-Catalog: http://localhost:8001/health, Orders: :8002, Reviews: :8003.
+Catalog: http://localhost:8001/health, Orders: :8002, Reviews: :8003, PostgreSQL: localhost:5432 (mp/mp).
+Схема применяется при первом старте, пересоздать: `docker compose down -v`. Описание схемы: [docs/db-schema.md](docs/db-schema.md).
 
 ## Правила
 - Ветка на задачу (`feature/<роль>-<задача>`), PR в `main`, ревью от одного из двух остальных.

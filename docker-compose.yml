@@ -1,31 +1,69 @@
+# Локальный запуск: docker compose up --build
+# Пароль ниже только для локальной разработки. В облаке значения идут из K8s Secret.
+x-service-env: &service-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mp}:${POSTGRES_PASSWORD:-mp}@db:5432/${POSTGRES_DB:-mp}
+  CATALOG_URL: http://catalog:8000
+  ORDERS_URL: http://orders:8000
+  REVIEWS_URL: http://reviews:8000
+
+x-service-healthcheck: &service-healthcheck
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 10s
+
 services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: mp
-      POSTGRES_PASSWORD: mp
-      POSTGRES_DB: mp
+      POSTGRES_USER: ${POSTGRES_USER:-mp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mp}
+      POSTGRES_DB: ${POSTGRES_DB:-mp}
     ports: ["5432:5432"]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Скрипты выполняются только при первом старте (пустой том).
+      # Пересоздать схему: docker compose down -v
+      - ./backend/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   catalog:
-    build: ./services/catalog
+    build: ./backend/services/catalog
     environment:
+      <<: *service-env
       SERVICE_NAME: catalog
-      DATABASE_URL: postgresql+psycopg://mp:mp@db:5432/mp
     ports: ["8001:8000"]
-    depends_on: [db]
+    healthcheck: *service-healthcheck
+    depends_on:
+      db:
+        condition: service_healthy
+
   orders:
-    build: ./services/orders
+    build: ./backend/services/orders
     environment:
+      <<: *service-env
       SERVICE_NAME: orders
-      DATABASE_URL: postgresql+psycopg://mp:mp@db:5432/mp
-      CATALOG_URL: http://catalog:8000
     ports: ["8002:8000"]
-    depends_on: [db]
+    healthcheck: *service-healthcheck
+    depends_on:
+      db:
+        condition: service_healthy
+
   reviews:
-    build: ./services/reviews
+    build: ./backend/services/reviews
     environment:
+      <<: *service-env
       SERVICE_NAME: reviews
-      DATABASE_URL: postgresql+psycopg://mp:mp@db:5432/mp
-      CATALOG_URL: http://catalog:8000
     ports: ["8003:8000"]
-    depends_on: [db]
+    healthcheck: *service-healthcheck
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
