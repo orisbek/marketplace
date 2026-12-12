@@ -1,5 +1,6 @@
 # Замените на реальные GitHub-логины
 /infra/      @orisbek
+/frontend/   @orisbek
 /services/   @SakoKz
 /functions/  @SakoKz
 /k8s/        @tamir1an
