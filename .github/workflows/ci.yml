@@ -5,8 +5,17 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  lint-test:
+  # ===================== Стадия 1: Test & Lint =====================
+  python:
+    name: test-lint (${{ matrix.service }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -20,23 +29,71 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/services/${{ matrix.service }}/requirements*.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check .
-      - run: python -m pytest
+      - name: ruff lint
+        run: ruff check --output-format=github .
+      - name: ruff format
+        run: ruff format --check .
+      - name: pytest
+        run: python -m pytest -q
 
-  terraform-check:
+  functions-lint:
+    name: lint (functions)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check -recursive infra
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.8.4
+      - working-directory: backend/functions
+        run: |
+          ruff check --output-format=github .
+          ruff format --check .
 
-  docker-lint:
+  dockerfile-lint:
+    name: hadolint (${{ matrix.service }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [catalog, orders, reviews]
     steps:
       - uses: actions/checkout@v4
       - uses: hadolint/hadolint-action@v3.1.0
         with:
-          dockerfile: backend/services/catalog/Dockerfile
+          dockerfile: backend/services/${{ matrix.service }}/Dockerfile
+          failure-threshold: info
 
-  # TODO (Роль 3): build-push (тег = SHA коммита, Container Registry) и deploy (Rolling Update)
+  terraform:
+    name: terraform (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, prod]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: fmt
+        run: terraform fmt -check -recursive infra
+      - name: init (без backend, state не нужен)
+        run: terraform -chdir=infra/environments/${{ matrix.env }} init -backend=false -input=false
+      - name: validate
+        run: terraform -chdir=infra/environments/${{ matrix.env }} validate
+
+  compose-config:
+    name: docker compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+
+  # ===================== Стадия 2: Build & Push (Роль 3) =====================
+  # TODO: needs: [python, functions-lint, dockerfile-lint, terraform, compose-config]
+  #       сборка образов, тег = ${{ github.sha }}, push в Yandex Container Registry (только push в main)
+
+  # ===================== Стадия 3: Deploy (Роль 3) =====================
+  # TODO: needs: [build-push], kubectl set image / apply, Rolling Update, rollout status
