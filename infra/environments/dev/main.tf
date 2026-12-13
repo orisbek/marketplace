@@ -76,7 +76,41 @@ module "db" {
     "ru-central1-d" = module.vpc.subnet_ids["private-d"]
   }
   allowed_security_group_ids = [module.k8s.node_security_group_id]
+  # Cloud Functions в сети VPC получают адреса из этого диапазона
+  allowed_cidrs = ["198.19.0.0/16"]
 
   resource_preset_id = "s2.micro"
   disk_size          = 10
+}
+
+# Object Storage: raw-uploads (загрузки продавцов) и processed-data (после модерации)
+module "storage" {
+  source    = "../../modules/storage"
+  env       = var.env
+  folder_id = var.folder_id
+
+  uploader_service_account_id  = module.iam.service_account_ids["uploader"]
+  functions_service_account_id = module.iam.service_account_ids["functions"]
+
+  depends_on = [module.iam]
+}
+
+# Cloud Function модерации фото + триггер на raw-uploads
+module "functions" {
+  source     = "../../modules/functions"
+  env        = var.env
+  source_dir = "${path.root}/../../../backend/functions/moderation"
+
+  service_account_id         = module.iam.service_account_ids["functions"]
+  invoker_service_account_id = module.iam.service_account_ids["triggers"]
+  network_id                 = module.vpc.network_id
+
+  raw_bucket       = module.storage.raw_bucket
+  processed_bucket = module.storage.processed_bucket
+  database_url = format(
+    "postgresql://%s:%s@%s:%d/%s?sslmode=require",
+    module.db.db_user, module.db.db_password, module.db.host_rw, module.db.port, module.db.db_name
+  )
+
+  depends_on = [module.iam]
 }

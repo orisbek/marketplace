@@ -6,6 +6,9 @@
 !*.tfvars.example
 .terraform.lock.hcl.bak
 crash.log
+# Планы Terraform содержат секреты
+tfplan
+*.tfplan
 # Секреты
 *.pem
 *.key
@@ -29,4 +32,5 @@ node_modules/
 dist/
 .env
 .env.local
-'@
+# zip функций, собирает Terraform
+.build/

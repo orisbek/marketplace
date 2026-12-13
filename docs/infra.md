@@ -83,7 +83,35 @@ kubectl get nodes
 | `mp-k8s-main-<env>` | мастер и ноды | проверки балансировщика, весь трафик внутри группы, CIDR подов и сервисов, ICMP из `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`. Исходящий — весь |
 | `mp-k8s-master-<env>` | мастер | TCP 443, 6443 — отовсюду (у GitHub-раннеров нет постоянных IP; ограничивается переменной `master_allowed_cidrs`) |
 | `mp-k8s-nodes-<env>` | ноды | TCP 30000–32767 (NodePort) только из `10.0.0.0/16` — для ALB |
-| `mp-db-<env>` | PostgreSQL | TCP 6432 только из `mp-k8s-main-<env>`, то есть с нод k8s |
+| `mp-db-<env>` | PostgreSQL | TCP 6432 только из `mp-k8s-main-<env>` (ноды k8s) и из `198.19.0.0/16` (Cloud Functions в сети VPC) |
+
+## Object Storage (`modules/storage`)
+
+| Бакет | dev | prod | Назначение |
+|---|---|---|---|
+| raw-uploads | `mp-raw-uploads-dev-ae1bff` | _не создан_ | Фото продавцов, загрузка по presigned PUT от catalog |
+| processed-data | `mp-processed-data-dev-ae1bff` | _не создан_ | Фото, одобренные модерацией |
+
+- **Доступ.** Оба бакета приватные, анонимный доступ выключен. Права выданы через ACL (`yandex_storage_bucket_grant`):
+  - `mp-uploader-<env>`: READ+WRITE на raw-uploads. Object Storage не принимает WRITE без READ;
+  - `mp-functions-<env>`: READ на raw-uploads, READ+WRITE на processed-data.
+- **Lifecycle:**
+  - raw-uploads: объекты удаляются через 7 дней, незавершённые multipart-загрузки — через 1 день;
+  - processed-data: через 30 дней объекты переходят в класс COLD.
+- **CORS** на raw-uploads: PUT из браузера.
+- **Ключ uploader для catalog** (переменные `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` в K8s Secret): `terraform output uploader_access_key` и `terraform output -raw uploader_secret_key`.
+
+## Cloud Functions (`modules/functions`)
+
+| | dev | prod |
+|---|---|---|
+| Функция `mp-moderation-<env>` | `d4ev0nta64ui94h1a08k` | _не создана_ |
+| Триггер `mp-moderation-<env>` | `a1sb6act78o2gsv50akp` | _не создан_ |
+
+- **Функция:** Python 3.12, точка входа `index.handler`, 256 МБ, таймаут 60 с. Код собирается в zip из `backend/functions/moderation` без тестов.
+- **Сеть.** Функция подключена к VPC и получает адреса из `198.19.0.0/16`, БД видит по приватному адресу. Доступ в интернет (Vision, Object Storage) у неё сохраняется.
+- **Триггер:** создание объекта в raw-uploads с префиксом `products/`, по одному событию. При ошибке 3 повтора с интервалом 10 с.
+- **Переменные окружения** функции задаёт Terraform: `DATABASE_URL`, `S3_PROCESSED_BUCKET`, ключ Object Storage, пороги модерации.
 
 ## Сервисные аккаунты
 
@@ -93,6 +121,9 @@ kubectl get nodes
 | `mp-k8s-nodes-<env>` | container-registry.images.puller | `ajeu776ndsehkanmj0fn` | `ajelniem5p8egc5r7tbm` |
 | `mp-functions-<env>` | ai.vision.user, storage.editor, vpc.user | `ajeqa5h84u6s8gde7mrn` | `aje2ddkk3vutqh2k2urn` |
 | `mp-ci-<env>` | container-registry.images.pusher, k8s.cluster-api.editor | `aje3a7np4mv1lql44829` | `ajekc58afm2bc478a5t3` |
+
+| `mp-uploader-<env>` | ролей на каталог нет, запись в raw-uploads через ACL бакета | `aje1clc2ulhnb7h6r2bp` | _не создан_ |
+| `mp-triggers-<env>` | functions.functionInvoker | `aje8u0brgedd27prqh7a` | _не создан_ |
 
 `sa-terraform` (`ajeaegsf8irm1agl614n`) создан вручную в `infra/bootstrap` и используется только для Terraform.
 
@@ -105,6 +136,11 @@ kubectl get nodes
   PostgreSQL — мастер в a, реплика в d, оба `ALIVE`.
 - Prod применён: 3 ноды `READY` (2 в зоне a, 1 в d, без публичных IP), PostgreSQL — мастер в a, реплика в d, оба `ALIVE`.
 - `terraform plan` для dev и prod — без изменений.
+- Добавлены Object Storage и функция модерации в dev. Проверено:
+  - presigned PUT ключом uploader загружает файл в raw-uploads;
+  - функция подключается к БД по приватной сети (SG и `198.19.0.0/16` работают).
+
+  Функция отвечает ошибкой «relation catalog.product_images does not exist», потому что таблицы создаёт catalog при старте, а в k8s он ещё не развёрнут. Prod не применялся.
 - Квоты облака увеличены заявкой `atdsmka3p84607nj17p5` (обращение VO068428): `mdb.cpu.count` 8, `mdb.memory.size` 32 ГБ,
   HDD 256 ГБ и 8 vCPU в зонах a и d. Квота `compute.instanceMemory.size` (32 ГБ в зонах a и d) ещё на рассмотрении,
   поэтому ноды prod по 6 ГБ: память ВМ в зоне a занята полностью (16 из 16 ГБ). Если квоту одобрят — можно вернуть 8 ГБ.

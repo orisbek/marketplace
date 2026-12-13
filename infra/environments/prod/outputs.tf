@@ -35,3 +35,24 @@ output "db_password" {
   value     = module.db.db_password
   sensitive = true
 }
+
+output "raw_bucket" {
+  value = module.storage.raw_bucket
+}
+
+output "processed_bucket" {
+  value = module.storage.processed_bucket
+}
+
+output "uploader_access_key" {
+  value = module.storage.uploader_access_key
+}
+
+output "uploader_secret_key" {
+  value     = module.storage.uploader_secret_key
+  sensitive = true
+}
+
+output "moderation_function_id" {
+  value = module.functions.function_id
+}

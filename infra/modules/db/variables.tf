@@ -18,6 +18,12 @@ variable "allowed_security_group_ids" {
   type        = list(string)
 }
 
+variable "allowed_cidrs" {
+  description = "Подсети, из которых разрешено подключение к БД (Cloud Functions: 198.19.0.0/16)"
+  type        = list(string)
+  default     = []
+}
+
 variable "pg_version" {
   type    = string
   default = "17"
