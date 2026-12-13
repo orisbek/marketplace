@@ -8,7 +8,7 @@ devops/k8s/
     common-config.yaml    ConfigMap: LOG_LEVEL, пулы БД, адреса соседей
     catalog|orders|reviews/  Deployment, Service, ConfigMap, HPA
   overlays/dev            registry dev, бакет dev, HPA 1–3
-  overlays/prod           registry prod, бакет prod, HPA 2–5, PodDisruptionBudget
+  overlays/prod           registry prod, бакет prod, HPA 2–5, PodDisruptionBudget, Ingress (ALB)
 ```
 
 Для каждого сервиса:
@@ -16,7 +16,8 @@ devops/k8s/
   запуск от UID 10001, read-only rootfs, реплики разносятся по зонам a и d.
 - **Пробы:** `startupProbe` на `/health` (до 150 с на миграции при старте), `livenessProbe` на `/health`,
   `readinessProbe` на `/ready` (проверяет БД: при недоступной БД под выводится из балансировки, но не перезапускается).
-- **Service** — ClusterIP, порт 8000. Сервисы ходят друг к другу по `http://<svc>:8000`.
+- **Service** — NodePort (catalog 30081, orders 30082, reviews 30083), порт 8000. Сервисы ходят друг к другу
+  по `http://<svc>:8000`. NodePort нужен ALB; SG нод пускает на него только подсети балансировщика.
 - **HPA** — по CPU 70 %. `replicas` в Deployment не задан, чтобы `kubectl apply` не сбрасывал число реплик.
 - Миграции Alembic выполняет сам контейнер при старте (`RUN_MIGRATIONS=true`, под advisory lock).
   Схему `catalog.*`, в том числе `product_images`, создаёт catalog: функция модерации начнёт работать после его первого деплоя.
@@ -75,5 +76,49 @@ kubectl -n marketplace rollout undo deployment/catalog          # откат
 kubectl -n marketplace port-forward svc/catalog 8001:8000       # http://localhost:8001/docs
 ```
 
-Внешнего входа пока нет: ALB (`infra/modules/alb`) ещё не описан. Когда появится — Service переводится в NodePort
-(SG нод уже пропускает 30000–32767 из VPC) или ставится ALB Ingress Controller.
+## Внешний вход: ALB (только prod)
+
+```
+интернет ──443/80──> ALB (public-a, SG: только 80/443) ──NodePort──> ноды ──> поды
+```
+
+- Балансировщик создаёт **ALB Ingress Controller** по `overlays/prod/ingress.yaml`. Статический IP, SG и сертификат
+  описаны в Terraform (`infra/modules/alb`), значения в Ingress — из `terraform output` prod.
+- **Адрес:** `https://89-169-139-143.sslip.io`. Своего домена нет: sslip.io резолвит имя в IP из самого имени.
+  Сертификат самоподписанный (импортирован в Certificate Manager), поэтому `curl -k` / предупреждение в браузере.
+  HTTP (80) отвечает редиректом на HTTPS.
+- **Наружу только публичное API** (белый список путей в Ingress): `/products…`, `/categories…`, `/orders…`, `/reviews/{id}`.
+  `/internal/*`, `/health`, `/ready`, `/docs` маршрутов не имеют — ALB отвечает 404, до подов запрос не доходит.
+  Это проверяет шаг `Smoke test via ALB` в CI после каждого деплоя в prod.
+- **Стоимость:** ALB в одной зоне с потолком 2 ресурсные единицы — около 3 800 ₽/мес (2 × 2,63 ₽/ч).
+  В dev внешнего входа нет (экономия), там `kubectl port-forward`.
+
+### Установка контроллера (один раз, администратор, prod)
+
+Нужны helm ≥ 3.8 и kubectl с доступом к `mp-k8s-prod`. SA `mp-alb-ingress-prod` создаёт Terraform.
+
+```powershell
+kubectl config use-context yc-mp-k8s-prod
+yc iam key create --service-account-name mp-alb-ingress-prod -o sa-key.json
+Get-Content sa-key.json -Raw | helm registry login cr.yandex --username json_key --password-stdin
+helm install yc-alb-ingress-controller `
+  oci://cr.yandex/yc-marketplace/yandex-cloud/yc-alb-ingress/yc-alb-ingress-controller-chart `
+  --version v0.2.27 `
+  --namespace yc-alb-ingress --create-namespace `
+  --set folderId=b1gjsp8t95jd8v4ikq2f `
+  --set clusterId=$(yc managed-kubernetes cluster get mp-k8s-prod --format json | ConvertFrom-Json).id `
+  --set enableDefaultHealthChecks=false `
+  --set-file saKeySecretKey=sa-key.json
+Remove-Item sa-key.json
+```
+
+`enableDefaultHealthChecks=false`: проверки ALB идут на NodePort `/health` (аннотация `ingress.alb.yc.io/health-checks`
+у Service), лишний DaemonSet не нужен.
+
+Проверка:
+
+```bash
+kubectl -n marketplace get ingress marketplace          # ADDRESS = 89.169.139.143
+curl -k https://89-169-139-143.sslip.io/categories      # 200
+curl -k https://89-169-139-143.sslip.io/internal/stock/reserve   # 404 от ALB
+```

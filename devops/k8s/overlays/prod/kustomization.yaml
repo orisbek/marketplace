@@ -5,6 +5,7 @@ namespace: marketplace
 resources:
   - ../../base
   - pdb.yaml
+  - ingress.yaml
 patches:
   - target:
       kind: ConfigMap

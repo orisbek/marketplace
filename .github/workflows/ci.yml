@@ -214,6 +214,44 @@ jobs:
           kubectl -n "$NAMESPACE" get pods -o wide || true
           kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -n 30 || true
 
+      # Внешний вход через ALB (Ingress есть только в prod). Шаг идёт после rollback:
+      # проблема балансировщика не должна откатывать рабочие поды.
+      - name: Smoke test via ALB
+        run: |
+          HOST="$(kubectl -n "$NAMESPACE" get ingress marketplace -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)"
+          if [ -z "$HOST" ]; then echo "Ingress нет в $ENV_NAME - пропускаем"; exit 0; fi
+          BASE="https://$HOST"   # сертификат самоподписанный - curl -k
+
+          # После первого apply контроллер создаёт ALB несколько минут
+          for i in $(seq 1 40); do
+            code="$(curl -sk -o /dev/null -w '%{http_code}' "$BASE/categories" || true)"
+            [ "$code" = 200 ] && break
+            echo "ждём ALB: /categories -> $code"; sleep 15
+          done
+          [ "$code" = 200 ] || { echo "::error::$BASE/categories -> $code"; exit 1; }
+
+          for path in /products /orders; do
+            code="$(curl -sk -o /dev/null -w '%{http_code}' "$BASE$path")"
+            # /orders без X-User-Id -> 401 от приложения: маршрут есть
+            case "$code" in 200|401) echo "$path -> $code" ;; *) echo "::error::$path -> $code"; exit 1 ;; esac
+          done
+
+          # Служебные пути наружу закрыты: 404 от самого ALB.
+          # Ответ приложения ({"detail": ...}) означал бы, что запрос дошёл до сервиса.
+          for path in /internal/products/00000000-0000-0000-0000-000000000000 /internal/stock/reserve \
+                      /internal/orders/00000000-0000-0000-0000-000000000000 /health /ready /docs; do
+            body="$(curl -sk -w '\n%{http_code}' "$BASE$path")"
+            code="$(printf '%s' "$body" | tail -n1)"
+            if [ "$code" != 404 ] || printf '%s' "$body" | grep -q '"detail"'; then
+              echo "::error::$path доступен снаружи (HTTP $code)"; exit 1
+            fi
+            echo "$path -> 404 (ALB)"
+          done
+
+          # HTTP -> HTTPS редирект
+          code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST/categories")"
+          case "$code" in 301|302|307|308) echo "http -> https ($code)" ;; *) echo "::error::http -> $code"; exit 1 ;; esac
+
       - name: Cleanup key
         if: always()
         run: rm -f "$RUNNER_TEMP/key.json" "$RUNNER_TEMP/ca.pem" ~/.kube/config
