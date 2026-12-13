@@ -15,6 +15,14 @@ locals {
     "uploader" = []
     # Триггер Object Storage вызывает функцию модерации
     "triggers" = ["functions.functionInvoker"]
+    # ALB Ingress Controller: создаёт балансировщик по Ingress, берёт ноды в target group,
+    # подключает статический IP и сертификат из Certificate Manager
+    "alb-ingress" = [
+      "alb.editor",
+      "vpc.publicAdmin",
+      "certificate-manager.certificates.downloader",
+      "compute.viewer",
+    ]
   }
 
   # Плоская карта привязок: "<аккаунт>-<роль>" -> {account, role}

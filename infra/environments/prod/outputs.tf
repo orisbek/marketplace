@@ -56,3 +56,24 @@ output "uploader_secret_key" {
 output "moderation_function_id" {
   value = module.functions.function_id
 }
+
+output "alb_address" {
+  value = module.alb.address
+}
+
+output "alb_hostname" {
+  value = module.alb.hostname
+}
+
+output "alb_security_group_id" {
+  value = module.alb.security_group_id
+}
+
+output "alb_certificate_id" {
+  value = module.alb.certificate_id
+}
+
+output "alb_subnet_ids" {
+  description = "Подсети балансировщика (аннотация ingress.alb.yc.io/subnets)"
+  value       = join(",", [module.vpc.subnet_ids["public-a"], module.vpc.subnet_ids["public-b"]])
+}
