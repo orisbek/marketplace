@@ -11,6 +11,9 @@ locals {
     "public-b"  = { cidr = "10.0.2.0/24", zone = "ru-central1-b", private = false }
     "private-a" = { cidr = "10.0.11.0/24", zone = "ru-central1-a", private = true }
     "private-b" = { cidr = "10.0.12.0/24", zone = "ru-central1-b", private = true }
+    # ru-central1-b недоступна для Managed PostgreSQL (пресеты только в a/d/e/f),
+    # поэтому вторая зона для БД и нод k8s — d
+    "private-d" = { cidr = "10.0.13.0/24", zone = "ru-central1-d", private = true }
   }
 }
 
