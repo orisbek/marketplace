@@ -13,8 +13,7 @@ Production-grade инфраструктура в Yandex Cloud. Команда: 3
 infra/bootstrap        Terraform: бакет для state (локальный state, один раз)
 infra/modules/         iam, vpc, k8s, db, storage, functions, alb, monitoring
 infra/environments/    dev, prod
-backend/services/      catalog, orders, reviews (FastAPI)
-backend/db/init/       SQL-схема БД + тестовые данные
+backend/services/      catalog, orders, reviews (FastAPI + Alembic-миграции)
 backend/functions/     Cloud Function moderation: SafeSearch
 devops/k8s/            манифесты Kubernetes
 .github/workflows/     CI/CD
@@ -27,8 +26,16 @@ docs/                  API, схема БД, FinOps, лог использова
 ```
 docker compose up --build
 ```
-Catalog: http://localhost:8001/health, Orders: :8002, Reviews: :8003, PostgreSQL: localhost:5432 (mp/mp).
-Схема применяется при первом старте, пересоздать: `docker compose down -v`. Описание схемы: [docs/db-schema.md](docs/db-schema.md).
+Catalog: http://localhost:8001/docs, Orders: :8002/docs, Reviews: :8003/docs, PostgreSQL: localhost:5432 (mp/mp).
+Схему создают миграции сервисов при старте, catalog загружает демо-данные. Начать с чистой БД: `docker compose down -v`.
+API: [docs/api.md](docs/api.md), схема БД и миграции: [docs/db-schema.md](docs/db-schema.md).
+
+Тесты сервиса (нужен Docker: PostgreSQL поднимается через testcontainers, либо задайте `TEST_DATABASE_URL`):
+```
+cd backend/services/catalog
+pip install -r requirements-dev.txt
+python -m pytest
+```
 
 ## Правила
 - Ветка на задачу (`feature/<роль>-<задача>`), PR в `main`, ревью от одного из двух остальных.

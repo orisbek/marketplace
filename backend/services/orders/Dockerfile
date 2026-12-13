@@ -16,7 +16,10 @@ WORKDIR /app
 # Числовой UID: Kubernetes с runAsNonRoot проверяет именно его
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser
 COPY --from=builder /install /usr/local
+COPY alembic.ini ./
+COPY migrations ./migrations
 COPY app ./app
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Миграции (RUN_MIGRATIONS=true по умолчанию), затем uvicorn
+CMD ["python", "-m", "app.entrypoint"]
