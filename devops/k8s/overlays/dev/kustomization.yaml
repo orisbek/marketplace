@@ -1,0 +1,25 @@
+# dev: 2 прерываемые ноды 2 vCPU / 4 ГБ (50%) — по одной реплике
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: marketplace
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: ConfigMap
+      name: catalog-config
+    patch: |-
+      - op: replace
+        path: /data/S3_RAW_BUCKET
+        value: mp-raw-uploads-dev-ae1bff
+# Тег перезаписывает CI (kustomize edit set image ...=<registry>/<svc>:<git sha>)
+images:
+  - name: catalog
+    newName: cr.yandex/crp1qasoecq9g3dsjtoh/catalog
+    newTag: latest
+  - name: orders
+    newName: cr.yandex/crp1qasoecq9g3dsjtoh/orders
+    newTag: latest
+  - name: reviews
+    newName: cr.yandex/crp1qasoecq9g3dsjtoh/reviews
+    newTag: latest

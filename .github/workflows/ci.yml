@@ -4,13 +4,16 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Релиз в prod: git tag vX.Y.Z && git push origin vX.Y.Z
+    tags: ["v*"]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # PR отменяем при новом пуше, а main/теги — нет: нельзя обрывать деплой на середине
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ===================== Стадия 1: Test & Lint =====================
@@ -91,9 +94,122 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
 
-  # ===================== Стадия 2: Build & Push (Роль 3) =====================
-  # TODO: needs: [python, functions-lint, dockerfile-lint, terraform, compose-config]
-  #       сборка образов, тег = ${{ github.sha }}, push в Yandex Container Registry (только push в main)
+  k8s-manifests:
+    name: k8s manifests (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, prod]
+    steps:
+      - uses: actions/checkout@v4
+      - name: kustomize build + kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          kustomize build devops/k8s/overlays/${{ matrix.env }} | ./kubeconform -strict -summary -
+          ./kubeconform -strict -summary devops/k8s/namespace.yaml devops/k8s/secret.example.yaml
 
-  # ===================== Стадия 3: Deploy (Роль 3) =====================
-  # TODO: needs: [build-push], kubectl set image / apply, Rolling Update, rollout status
+  # ===================== Стадия 2: Build & Push =====================
+  # push в main -> dev, тег v* -> prod. Окружение выбирается через GitHub Environments:
+  #   secrets.YC_SA_KEY        — авторизованный ключ (JSON) SA mp-ci-<env>
+  #   vars.YC_REGISTRY_ID      — ID Container Registry окружения
+  #   vars.YC_K8S_ENDPOINT     — адрес Kubernetes API (https://<ip>)
+  #   vars.YC_K8S_CA           — CA-сертификат кластера (PEM)
+  build-push:
+    name: build-push (${{ matrix.service }})
+    if: github.event_name == 'push'
+    needs: [python, functions-lint, dockerfile-lint, terraform, compose-config, k8s-manifests]
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        service: [catalog, orders, reviews]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: cr.yandex
+          username: json_key
+          password: ${{ secrets.YC_SA_KEY }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend/services/${{ matrix.service }}
+          push: true
+          # Тег = git sha: образ неизменяемый, откат = деплой предыдущего sha
+          tags: cr.yandex/${{ vars.YC_REGISTRY_ID }}/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # ===================== Стадия 3: Deploy =====================
+  deploy:
+    name: deploy (${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }})
+    needs: [build-push]
+    runs-on: ubuntu-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}
+    # Деплои в одно окружение идут строго по очереди
+    concurrency:
+      group: deploy-${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}
+      cancel-in-progress: false
+    env:
+      ENV_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'dev' }}
+      REGISTRY: cr.yandex/${{ vars.YC_REGISTRY_ID }}
+      NAMESPACE: marketplace
+      SERVICES: catalog orders reviews
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yc CLI
+        run: |
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n
+          echo "$HOME/yc/bin" >> "$GITHUB_PATH"
+
+      # kubeconfig собираем сами: адрес и CA из переменных окружения, доступ по IAM-токену SA.
+      # Так SA mp-ci-<env> хватает ролей из infra/modules/iam (cluster get-credentials требовал бы k8s.viewer)
+      - name: kubeconfig
+        env:
+          YC_SA_KEY: ${{ secrets.YC_SA_KEY }}
+          K8S_ENDPOINT: ${{ vars.YC_K8S_ENDPOINT }}
+          K8S_CA: ${{ vars.YC_K8S_CA }}
+        run: |
+          printf '%s' "$YC_SA_KEY" > "$RUNNER_TEMP/key.json"
+          yc config set service-account-key "$RUNNER_TEMP/key.json"
+          printf '%s\n' "$K8S_CA" > "$RUNNER_TEMP/ca.pem"
+          TOKEN="$(yc iam create-token)"
+          echo "::add-mask::$TOKEN"
+          kubectl config set-cluster mp --server="$K8S_ENDPOINT" --certificate-authority="$RUNNER_TEMP/ca.pem" --embed-certs=true
+          kubectl config set-credentials mp-ci --token="$TOKEN"
+          kubectl config set-context mp --cluster=mp --user=mp-ci --namespace="$NAMESPACE"
+          kubectl config use-context mp
+          # Namespace и Secret создаются вручную (devops/k8s/README.md); без них деплой бессмыслен
+          kubectl -n "$NAMESPACE" get secret marketplace-secrets catalog-s3 -o name
+
+      - name: Apply manifests
+        working-directory: devops/k8s/overlays/${{ env.ENV_NAME }}
+        run: |
+          for s in $SERVICES; do
+            kustomize edit set image "$s=$REGISTRY/$s:${{ github.sha }}"
+          done
+          kustomize build . > "$RUNNER_TEMP/manifests.yaml"
+          grep -E '^\s+image:' "$RUNNER_TEMP/manifests.yaml"
+          kubectl apply -f "$RUNNER_TEMP/manifests.yaml"
+
+      - name: Rollout status
+        run: |
+          for s in $SERVICES; do
+            kubectl -n "$NAMESPACE" rollout status "deployment/$s" --timeout=5m
+          done
+
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          for s in $SERVICES; do
+            kubectl -n "$NAMESPACE" rollout undo "deployment/$s" || true
+          done
+          kubectl -n "$NAMESPACE" get pods -o wide || true
+          kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -n 30 || true
+
+      - name: Cleanup key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.json" "$RUNNER_TEMP/ca.pem" ~/.kube/config
