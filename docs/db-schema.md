@@ -89,7 +89,18 @@ erDiagram
 1. `POST /products/{id}/upload-url`: catalog создаёт строку в `product_images` (`pending`) и выдаёт presigned URL в `raw-uploads/<raw_key>`.
 2. Триггер Object Storage запускает Cloud Function `moderation`, она вызывает Vision (classifier `moderation`).
 3. Функция пишет результат в `image_moderations` и обновляет `product_images.moderation_status`. При `approved` копирует файл в `processed-data` и заполняет `processed_key`.
-4. Когда все фото товара одобрены, товар переходит в `active`. Если хоть одно отклонено, товар получает `rejected`.
+4. Если товар ждёт модерации (`pending_moderation`): когда все фото одобрены, он переходит в `active`; если хоть одно отклонено — в `rejected`. Товары в других статусах функция не трогает: `draft` станет `active` при `publish`, если все фото уже одобрены, а новые фото у `active` товара покупателю видны только после одобрения.
+
+Детали функции (`backend/functions/moderation`):
+
+| | |
+|---|---|
+| Решение | `adult` или `gruesome` ≥ порога (`ADULT_THRESHOLD` / `GRUESOME_THRESHOLD`, по умолчанию 0.5) → `rejected`. `text` и `watermarks` сохраняются в `scores`, но фото не блокируют |
+| Повторная доставка события | Уже проверенное фото (`approved` / `rejected`) пропускается, вторая строка в `image_moderations` не появляется |
+| Временный сбой (Vision 5xx, сеть, Object Storage) | Функция падает, фото остаётся `pending`, триггер повторяет вызов, после лимита событие уходит в DLQ |
+| Неисправимая ошибка (не картинка, тип не jpeg/png/webp, > 10 МБ, Vision 4xx) | Фото `rejected`, текст ошибки в `image_moderations.error`. Продавец удаляет фото и загружает другое |
+| Блокировки | Товар, затем фото — тот же порядок, что в catalog, чтобы не было взаимных блокировок с API |
+| Доступ | IAM-токен сервисного аккаунта функции для Vision (`ai.vision.user`), статический ключ для Object Storage, `DATABASE_URL` для БД. Функции нужен доступ к сети БД (подключение к VPC и разрешение в SG БД) |
 
 ## Локально
 `docker compose up --build`: сервисы сами применяют миграции, catalog загружает демо-данные. Начать с чистой БД: `docker compose down -v`.
