@@ -1,14 +1,21 @@
+# NodePort: ALB Ingress Controller ходит на ноды по фиксированному порту.
+# Порт закрыт SG нод для всех, кроме подсетей балансировщика (infra/modules/k8s).
 apiVersion: v1
 kind: Service
 metadata:
   name: reviews
   labels:
     app.kubernetes.io/name: reviews
+  annotations:
+    # Проверка ALB: нода -> kube-proxy -> под. /health без БД, чтобы сбой БД
+    # не снимал все ноды разом (готовность подов и так учитывает readinessProbe)
+    ingress.alb.yc.io/health-checks: port=30083,http-path=/health,timeout=2s,interval=5s,healthy-threshold=2,unhealthy-threshold=3
 spec:
-  type: ClusterIP
+  type: NodePort
   selector:
     app.kubernetes.io/name: reviews
   ports:
     - name: http
       port: 8000
       targetPort: http
+      nodePort: 30083

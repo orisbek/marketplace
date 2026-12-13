@@ -1,0 +1,74 @@
+# Внешний вход через Application Load Balancer (ALB Ingress Controller).
+#
+# Наружу публикуется ТОЛЬКО белый список публичных путей из docs/api.md.
+# /internal/* (вызовы между сервисами), /health, /ready, /docs маршрутов не имеют:
+# такой запрос ALB отбивает 404 сам, до подов он не доходит. Проверяется в CI (smoke).
+#
+# Пути - RE2-регулярки (use-regex), совпадение по всему пути. Порядок важен:
+# ALB берёт первое совпадение, поэтому отзывы товара (/products/{id}/reviews|rating)
+# стоят раньше общего /products/... каталога.
+#
+# Только prod (dev без внешнего входа). Значения - terraform output в infra/environments/prod:
+# alb_hostname, alb_certificate_id, alb_subnet_ids, alb_security_group_id, alb_address.
+# Домена нет: host = <ip>.sslip.io, сертификат самоподписанный (импортирован в Certificate Manager).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: marketplace
+  annotations:
+    ingress.alb.yc.io/group-name: marketplace
+    ingress.alb.yc.io/use-regex: "true"
+    ingress.alb.yc.io/request-timeout: 30s
+    # Одна зона (public-a) и потолок 2 ресурсные единицы: минимальная стоимость ALB
+    ingress.alb.yc.io/subnets: e9b91m1g1mgi5a1c6oa0
+    ingress.alb.yc.io/autoscale-max-size: "2"
+    ingress.alb.yc.io/security-groups: enpcb4lectodm8hkkv43
+    ingress.alb.yc.io/external-ipv4-address: 89.169.139.143
+spec:
+  # С tls балансировщик слушает 443, а на 80 отвечает редиректом на HTTPS
+  tls:
+    - hosts:
+        - 89-169-139-143.sslip.io
+      secretName: yc-certmgr-cert-id-fpq6nde6ajhsp12gc7m7
+  rules:
+    - host: 89-169-139-143.sslip.io
+      http:
+        paths:
+          # --- reviews
+          - path: /products/[^/]+/(reviews|rating)
+            pathType: Exact
+            backend:
+              service:
+                name: reviews
+                port:
+                  number: 8000
+          - path: /reviews/[^/]+
+            pathType: Exact
+            backend:
+              service:
+                name: reviews
+                port:
+                  number: 8000
+          # --- orders
+          - path: /orders(/.*)?
+            pathType: Exact
+            backend:
+              service:
+                name: orders
+                port:
+                  number: 8000
+          # --- catalog
+          - path: /products(/.*)?
+            pathType: Exact
+            backend:
+              service:
+                name: catalog
+                port:
+                  number: 8000
+          - path: /categories(/.*)?
+            pathType: Exact
+            backend:
+              service:
+                name: catalog
+                port:
+                  number: 8000
