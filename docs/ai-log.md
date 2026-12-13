@@ -4,3 +4,4 @@
 |---|---|---|---|---|
 | 2026-12-13 | Санжар | Claude Code (Claude Opus 5.5) | Схема БД (SQL + ER-диаграмма), docker-compose для локального запуска | Неделя: каркас сервисов и БД |
 | 2026-12-13 | Диас, Санжар | Claude Code (Claude Opus 5.5) | Бизнес-логика catalog/orders/reviews, миграции Alembic, REST между сервисами, тесты | Неделя: бизнес-логика сервисов |
+| 2026-12-13 | Диас, Санжар | Claude Code (Claude Opus 5.5) | Cloud Function модерации фото (Vision moderation), тесты, проверка запроса к Vision API | Неделя: serverless и AI |
