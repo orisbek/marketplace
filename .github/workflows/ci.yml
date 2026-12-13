@@ -136,7 +136,11 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: backend/services/${{ matrix.service }}
-          push: true
+          # Container Registry принимает только манифест Docker v2.2: без OCI index,
+          # provenance/SBOM-аттестаций и OCI media types (иначе "Cannot read manifest data")
+          provenance: false
+          sbom: false
+          outputs: type=registry,oci-mediatypes=false
           # Тег = git sha: образ неизменяемый, откат = деплой предыдущего sha
           tags: cr.yandex/${{ vars.YC_REGISTRY_ID }}/${{ matrix.service }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}
