@@ -5,6 +5,8 @@ x-service-env: &service-env
   CATALOG_URL: http://catalog:8000
   ORDERS_URL: http://orders:8000
   REVIEWS_URL: http://reviews:8000
+  # Токен для /internal/* между сервисами (в облаке - из K8s Secret)
+  INTERNAL_TOKEN: ${INTERNAL_TOKEN:-local-dev-token}
 
 x-service-healthcheck: &service-healthcheck
   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
@@ -15,17 +17,17 @@ x-service-healthcheck: &service-healthcheck
 
 services:
   db:
-    image: postgres:16
+    # Та же мажорная версия, что в Managed PostgreSQL (infra/modules/db)
+    image: postgres:17
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mp}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mp}
       POSTGRES_DB: ${POSTGRES_DB:-mp}
     ports: ["5432:5432"]
     volumes:
+      # Схему создают миграции сервисов (Alembic) при старте контейнеров.
+      # Начать с чистой БД: docker compose down -v
       - db-data:/var/lib/postgresql/data
-      # Скрипты выполняются только при первом старте (пустой том).
-      # Пересоздать схему: docker compose down -v
-      - ./backend/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -37,6 +39,7 @@ services:
     environment:
       <<: *service-env
       SERVICE_NAME: catalog
+      SEED_DEMO_DATA: "true"
     ports: ["8001:8000"]
     healthcheck: *service-healthcheck
     depends_on:

@@ -1,6 +1,6 @@
 # Схема БД
 
-PostgreSQL 16, один кластер (Managed PostgreSQL, Master + Replica). Каждый сервис владеет своей схемой и не читает чужие таблицы напрямую.
+PostgreSQL 17, один кластер (Managed PostgreSQL, Master + Replica). Каждый сервис владеет своей схемой и не читает чужие таблицы напрямую.
 
 | Схема | Сервис | Таблицы |
 |---|---|---|
@@ -10,7 +10,23 @@ PostgreSQL 16, один кластер (Managed PostgreSQL, Master + Replica). �
 
 Межсервисные ссылки (`order_items.product_id`, `reviews.product_id`, `reviews.order_id`) логические, без FK. Сервисы проверяют их через REST (`CATALOG_URL`). Таблицы пользователей нет: `seller_id`, `buyer_id` и `author_id` хранятся как UUID.
 
-DDL: [`backend/db/init/001_schema.sql`](../backend/db/init/001_schema.sql). Тестовые данные для локального запуска: `002_seed.sql`.
+## Миграции
+
+DDL хранится в миграциях Alembic, у каждого сервиса свои:
+
+| Сервис | Миграции | Таблица версий |
+|---|---|---|
+| catalog | `backend/services/catalog/migrations/versions/` | `public.alembic_version_catalog` |
+| orders | `backend/services/orders/migrations/versions/` | `public.alembic_version_orders` |
+| reviews | `backend/services/reviews/migrations/versions/` | `public.alembic_version_reviews` |
+
+- **Запуск.** Контейнер выполняет `alembic upgrade head` при старте (`RUN_MIGRATIONS=true`), затем запускает uvicorn. Вручную: `alembic upgrade head` в каталоге сервиса с `DATABASE_URL` в окружении.
+- **Безопасность параллельного старта.** Все сервисы и реплики берут один advisory lock (`pg_advisory_lock`). Несколько подов, стартующих одновременно, применяют миграции по очереди.
+- **Таблицы версий лежат в `public`,** а не в схеме сервиса. Поэтому `downgrade` (`DROP SCHEMA ... CASCADE`) не удаляет историю миграций.
+- **Функция `public.set_updated_at()` общая.** Каждая начальная миграция создаёт её через `CREATE OR REPLACE`, а `downgrade` её не удаляет.
+- **Новая миграция:** добавьте файл `000N_<описание>.py` в `migrations/versions/` с `down_revision` на предыдущую. Тесты сами проверяют `upgrade → downgrade → upgrade`.
+
+Демо-данные для локального запуска (`SEED_DEMO_DATA=true` у catalog) лежат в `backend/services/catalog/app/seed.py`.
 
 ```mermaid
 erDiagram
@@ -76,4 +92,6 @@ erDiagram
 4. Когда все фото товара одобрены, товар переходит в `active`. Если хоть одно отклонено, товар получает `rejected`.
 
 ## Локально
-`docker compose up --build` применяет скрипты из `backend/db/init` при первом старте. Чтобы пересоздать схему: `docker compose down -v`.
+`docker compose up --build`: сервисы сами применяют миграции, catalog загружает демо-данные. Начать с чистой БД: `docker compose down -v`.
+
+Если локальный том создан до перехода на миграции (схема из старого `backend/db/init`, PostgreSQL 16), его нужно пересоздать: `docker compose down -v`.

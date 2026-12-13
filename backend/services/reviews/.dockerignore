@@ -1,6 +1,8 @@
-# В образ нужны только requirements.txt и app/
+# В образ нужны только requirements.txt, app/ и миграции
 *
 !requirements.txt
 !app/
+!alembic.ini
+!migrations/
 **/__pycache__
 **/*.pyc
