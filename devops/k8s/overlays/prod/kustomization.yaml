@@ -1,0 +1,34 @@
+# prod: 3 ноды 2 vCPU / 6 ГБ — минимум 2 реплики на сервис (переживает потерю ноды/зоны)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: marketplace
+resources:
+  - ../../base
+  - pdb.yaml
+patches:
+  - target:
+      kind: ConfigMap
+      name: catalog-config
+    patch: |-
+      - op: replace
+        path: /data/S3_RAW_BUCKET
+        value: mp-raw-uploads-prod-fda23f
+  - target:
+      kind: HorizontalPodAutoscaler
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 5
+images:
+  - name: catalog
+    newName: cr.yandex/crpddur3f34iindjpq4q/catalog
+    newTag: latest
+  - name: orders
+    newName: cr.yandex/crpddur3f34iindjpq4q/orders
+    newTag: latest
+  - name: reviews
+    newName: cr.yandex/crpddur3f34iindjpq4q/reviews
+    newTag: latest

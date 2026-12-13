@@ -1,0 +1,8 @@
+# Применяется один раз администратором кластера (у SA CI нет прав на создание namespace):
+#   kubectl apply -f devops/k8s/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: marketplace
+  labels:
+    app.kubernetes.io/part-of: marketplace

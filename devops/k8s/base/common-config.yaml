@@ -1,0 +1,14 @@
+# Общие несекретные настройки всех сервисов
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: common-config
+data:
+  LOG_LEVEL: INFO
+  RUN_MIGRATIONS: "true" # миграции под advisory lock, параллельный старт реплик безопасен
+  DB_POOL_SIZE: "5"
+  DB_MAX_OVERFLOW: "5"
+  HTTP_TIMEOUT: "3"
+  CATALOG_URL: http://catalog:8000
+  ORDERS_URL: http://orders:8000
+  REVIEWS_URL: http://reviews:8000

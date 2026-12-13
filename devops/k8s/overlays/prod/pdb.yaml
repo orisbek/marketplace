@@ -1,0 +1,32 @@
+# Обновление нод (max_unavailable = 1) не должно снимать все реплики catalog сразу
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: catalog
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog
+---
+# Обновление нод (max_unavailable = 1) не должно снимать все реплики orders сразу
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orders
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+---
+# Обновление нод (max_unavailable = 1) не должно снимать все реплики reviews сразу
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reviews
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reviews
