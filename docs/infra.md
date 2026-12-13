@@ -89,8 +89,8 @@ kubectl get nodes
 
 | Бакет | dev | prod | Назначение |
 |---|---|---|---|
-| raw-uploads | `mp-raw-uploads-dev-ae1bff` | _не создан_ | Фото продавцов, загрузка по presigned PUT от catalog |
-| processed-data | `mp-processed-data-dev-ae1bff` | _не создан_ | Фото, одобренные модерацией |
+| raw-uploads | `mp-raw-uploads-dev-ae1bff` | `mp-raw-uploads-prod-fda23f` | Фото продавцов, загрузка по presigned PUT от catalog |
+| processed-data | `mp-processed-data-dev-ae1bff` | `mp-processed-data-prod-fda23f` | Фото, одобренные модерацией |
 
 - **Доступ.** Оба бакета приватные, анонимный доступ выключен. Права выданы через ACL (`yandex_storage_bucket_grant`):
   - `mp-uploader-<env>`: READ+WRITE на raw-uploads. Object Storage не принимает WRITE без READ;
@@ -105,8 +105,8 @@ kubectl get nodes
 
 | | dev | prod |
 |---|---|---|
-| Функция `mp-moderation-<env>` | `d4ev0nta64ui94h1a08k` | _не создана_ |
-| Триггер `mp-moderation-<env>` | `a1sb6act78o2gsv50akp` | _не создан_ |
+| Функция `mp-moderation-<env>` | `d4ev0nta64ui94h1a08k` | `d4engg6ecbtbqs83ta1t` |
+| Триггер `mp-moderation-<env>` | `a1sb6act78o2gsv50akp` | `a1su3elpv0espqvtr6qc` |
 
 - **Функция:** Python 3.12, точка входа `index.handler`, 256 МБ, таймаут 60 с. Код собирается в zip из `backend/functions/moderation` без тестов.
 - **Сеть.** Функция подключена к VPC и получает адреса из `198.19.0.0/16`, БД видит по приватному адресу. Доступ в интернет (Vision, Object Storage) у неё сохраняется.
@@ -122,8 +122,8 @@ kubectl get nodes
 | `mp-functions-<env>` | ai.vision.user, storage.editor, vpc.user | `ajeqa5h84u6s8gde7mrn` | `aje2ddkk3vutqh2k2urn` |
 | `mp-ci-<env>` | container-registry.images.pusher, k8s.cluster-api.editor | `aje3a7np4mv1lql44829` | `ajekc58afm2bc478a5t3` |
 
-| `mp-uploader-<env>` | ролей на каталог нет, запись в raw-uploads через ACL бакета | `aje1clc2ulhnb7h6r2bp` | _не создан_ |
-| `mp-triggers-<env>` | functions.functionInvoker | `aje8u0brgedd27prqh7a` | _не создан_ |
+| `mp-uploader-<env>` | ролей на каталог нет, запись в raw-uploads через ACL бакета | `aje1clc2ulhnb7h6r2bp` | `ajenk863vj0a19pq5ge6` |
+| `mp-triggers-<env>` | functions.functionInvoker | `aje8u0brgedd27prqh7a` | `aje7m4b0cskg00141575` |
 
 `sa-terraform` (`ajeaegsf8irm1agl614n`) создан вручную в `infra/bootstrap` и используется только для Terraform.
 
@@ -136,11 +136,12 @@ kubectl get nodes
   PostgreSQL — мастер в a, реплика в d, оба `ALIVE`.
 - Prod применён: 3 ноды `READY` (2 в зоне a, 1 в d, без публичных IP), PostgreSQL — мастер в a, реплика в d, оба `ALIVE`.
 - `terraform plan` для dev и prod — без изменений.
-- Добавлены Object Storage и функция модерации в dev. Проверено:
-  - presigned PUT ключом uploader загружает файл в raw-uploads;
-  - функция подключается к БД по приватной сети (SG и `198.19.0.0/16` работают).
+- Добавлены Object Storage и функция модерации, применены в dev и prod. Проверено:
+  - presigned PUT ключом uploader загружает файл в raw-uploads (dev);
+  - функция подключается к БД по приватной сети (SG и `198.19.0.0/16` работают) — в dev и prod.
 
-  Функция отвечает ошибкой «relation catalog.product_images does not exist», потому что таблицы создаёт catalog при старте, а в k8s он ещё не развёрнут. Prod не применялся.
+  Функция отвечает ошибкой «relation catalog.product_images does not exist», потому что таблицы создаёт catalog при старте, а в k8s он ещё не развёрнут.
+  После apply `terraform plan` для dev и prod — без изменений.
 - Квоты облака увеличены заявкой `atdsmka3p84607nj17p5` (обращение VO068428): `mdb.cpu.count` 8, `mdb.memory.size` 32 ГБ,
   HDD 256 ГБ и 8 vCPU в зонах a и d. Квота `compute.instanceMemory.size` (32 ГБ в зонах a и d) ещё на рассмотрении,
   поэтому ноды prod по 6 ГБ: память ВМ в зоне a занята полностью (16 из 16 ГБ). Если квоту одобрят — можно вернуть 8 ГБ.
