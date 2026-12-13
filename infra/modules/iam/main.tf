@@ -6,7 +6,7 @@ terraform {
 
 locals {
   # Сервисный аккаунт -> минимально необходимые роли на каталог
-  accounts = {
+  base_accounts = {
     "k8s-cluster" = ["k8s.clusters.agent", "vpc.publicAdmin"]
     "k8s-nodes"   = ["container-registry.images.puller"]
     "functions"   = ["ai.vision.user", "storage.editor", "vpc.user"]
@@ -15,15 +15,20 @@ locals {
     "uploader" = []
     # Триггер Object Storage вызывает функцию модерации
     "triggers" = ["functions.functionInvoker"]
-    # ALB Ingress Controller: создаёт балансировщик по Ingress, берёт ноды в target group,
-    # подключает статический IP и сертификат из Certificate Manager
+  }
+
+  # ALB Ingress Controller: создаёт балансировщик по Ingress, берёт ноды в target group,
+  # подключает статический IP и сертификат из Certificate Manager. Только там, где есть ALB.
+  alb_accounts = var.alb_ingress ? {
     "alb-ingress" = [
       "alb.editor",
       "vpc.publicAdmin",
       "certificate-manager.certificates.downloader",
       "compute.viewer",
     ]
-  }
+  } : {}
+
+  accounts = merge(local.base_accounts, local.alb_accounts)
 
   # Плоская карта привязок: "<аккаунт>-<роль>" -> {account, role}
   bindings = merge([

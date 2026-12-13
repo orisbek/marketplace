@@ -74,6 +74,6 @@ output "alb_certificate_id" {
 }
 
 output "alb_subnet_ids" {
-  description = "Подсети балансировщика (аннотация ingress.alb.yc.io/subnets)"
-  value       = join(",", [module.vpc.subnet_ids["public-a"], module.vpc.subnet_ids["public-b"]])
+  description = "Подсеть балансировщика (аннотация ingress.alb.yc.io/subnets): одна зона - минимум ресурсных единиц"
+  value       = module.vpc.subnet_ids["public-a"]
 }

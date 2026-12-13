@@ -2,7 +2,6 @@ terraform {
   required_version = ">= 1.6"
   required_providers {
     yandex = { source = "yandex-cloud/yandex" }
-    tls    = { source = "hashicorp/tls" }
   }
 
   backend "s3" {
@@ -117,15 +116,4 @@ module "functions" {
   )
 
   depends_on = [module.iam]
-}
-
-# Внешний вход: статический IP, SG и TLS-сертификат для ALB.
-# Сам ALB создаёт ALB Ingress Controller по Ingress из devops/k8s.
-module "alb" {
-  source = "../../modules/alb"
-  env    = var.env
-
-  network_id   = module.vpc.network_id
-  address_zone = "ru-central1-a"
-  node_cidrs   = [module.vpc.subnet_cidrs["private-a"], module.vpc.subnet_cidrs["private-d"]]
 }

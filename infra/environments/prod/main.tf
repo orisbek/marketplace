@@ -29,6 +29,8 @@ module "iam" {
   source    = "../../modules/iam"
   folder_id = var.folder_id
   env       = var.env
+
+  alb_ingress = true
 }
 
 # Сеть, подсети, NAT
@@ -123,7 +125,8 @@ module "functions" {
 }
 
 # Внешний вход: статический IP, SG и TLS-сертификат для ALB.
-# Сам ALB создаёт ALB Ingress Controller по Ingress из devops/k8s.
+# Сам ALB создаёт ALB Ingress Controller по Ingress из devops/k8s/overlays/prod.
+# Только в prod и в одной зоне (2 ресурсные единицы, ~3 800 ₽/мес); в dev вход через port-forward.
 module "alb" {
   source = "../../modules/alb"
   env    = var.env
