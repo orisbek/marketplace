@@ -41,3 +41,42 @@ module "registry" {
   source = "../../modules/registry"
   env    = var.env
 }
+
+# Kubernetes: зональный мастер в ru-central1-a, ноды в private-подсетях a/d без публичных IP
+module "k8s" {
+  source = "../../modules/k8s"
+  env    = var.env
+
+  network_id       = module.vpc.network_id
+  master_zone      = "ru-central1-a"
+  master_subnet_id = module.vpc.subnet_ids["private-a"]
+  node_subnets = {
+    "ru-central1-a" = module.vpc.subnet_ids["private-a"]
+    "ru-central1-d" = module.vpc.subnet_ids["private-d"]
+  }
+
+  cluster_service_account_id = module.iam.service_account_ids["k8s-cluster"]
+  node_service_account_id    = module.iam.service_account_ids["k8s-nodes"]
+
+  node_count       = 2
+  node_preemptible = true
+
+  # Роли SA должны быть выданы до создания кластера
+  depends_on = [module.iam]
+}
+
+# PostgreSQL: 2 хоста в зонах a и d, доступ только с нод k8s
+module "db" {
+  source = "../../modules/db"
+  env    = var.env
+
+  network_id = module.vpc.network_id
+  hosts = {
+    "ru-central1-a" = module.vpc.subnet_ids["private-a"]
+    "ru-central1-d" = module.vpc.subnet_ids["private-d"]
+  }
+  allowed_security_group_ids = [module.k8s.node_security_group_id]
+
+  resource_preset_id = "s2.micro"
+  disk_size          = 10
+}

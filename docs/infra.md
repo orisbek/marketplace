@@ -17,8 +17,12 @@
 | public-b — 10.0.2.0/24, ru-central1-b | `e2l221u9a35bc4t56l1a` | `e2li3tfelbmmndd4bpoi` |
 | private-a — 10.0.11.0/24, ru-central1-a | `e9bdkdtn4rvaafk62nud` | `e9buqubmor3n2ehv02aa` |
 | private-b — 10.0.12.0/24, ru-central1-b | `e2l89e6e0i8qht5ck2q1` | `e2l5m07m0a901cjg9o7j` |
+| private-d — 10.0.13.0/24, ru-central1-d | `fl8dc5knb0ornpb52ru9` | `fl86sms1jhj54nk88tk6` |
 
-Public-подсети — для балансировщиков. Private-подсети — для нод k8s и функций, выход в интернет через NAT-шлюз `mp-nat-<env>`.
+Public-подсети — для балансировщиков. Private-подсети — для нод k8s, БД и функций, выход в интернет через NAT-шлюз `mp-nat-<env>`.
+
+Ноды k8s и хосты PostgreSQL размещаются в `private-a` и `private-d`: зона `ru-central1-b` недоступна
+для Managed PostgreSQL (классы хостов есть только в зонах a/d/e/f), поэтому вторая зона — `d`.
 
 ## Container Registry
 
@@ -34,6 +38,52 @@ yc container registry configure-docker
 docker tag catalog:latest cr.yandex/crp1qasoecq9g3dsjtoh/catalog:<tag>
 docker push cr.yandex/crp1qasoecq9g3dsjtoh/catalog:<tag>
 ```
+
+## Kubernetes (`modules/k8s`)
+
+| | dev | prod |
+|---|---|---|
+| Кластер (`mp-k8s-<env>`) | `cat706f3ho0h33vg08bq` | `cat4utl0jrbbnarijea4` |
+| Группа нод (`mp-ng-<env>`) | `cat2ot9o7v2ek0s4qn0o` | `cats5ie5vbkjqkak0bio` |
+| Адрес API | `https://84.201.157.106` | `https://51.250.10.137` |
+| Ноды | 2 × 2 vCPU / 4 ГБ, 50%, прерываемые | 3 × 2 vCPU / 6 ГБ, 100% |
+
+- Мастер зональный, `ru-central1-a` (подсеть `private-a`), версия 1.34, канал STABLE, автообновление в окне 01:00–04:00 UTC.
+- Публичный IP есть только у мастера (для kubectl и CI). У нод публичных IP нет, выход в интернет через NAT.
+- Обновление нод без дополнительной ноды (`max_expansion = 0`, `max_unavailable = 1`): квоты заняты почти полностью,
+  поэтому во время обновления одна нода временно недоступна.
+- CIDR подов `10.112.0.0/16`, сервисов `10.96.0.0/16` (не пересекаются с VPC `10.0.0.0/16`).
+
+Подключение:
+
+```bash
+yc managed-kubernetes cluster get-credentials mp-k8s-dev --external
+kubectl get nodes
+```
+
+## PostgreSQL (`modules/db`)
+
+| | dev | prod |
+|---|---|---|
+| Кластер (`mp-pg-<env>`) | `c9qt6fsber00qk6lbfnr` | `c9qr1ct3g5ovspft7rqi` |
+| Хост для записи | `c-c9qt6fsber00qk6lbfnr.rw.mdb.yandexcloud.net:6432` | `c-c9qr1ct3g5ovspft7rqi.rw.mdb.yandexcloud.net:6432` |
+| Класс хостов / диск | `s2.micro`, 10 ГБ SSD | `s3-c2-m8`, 20 ГБ SSD |
+| Хранение бэкапов | 7 дней | 14 дней |
+| Защита от удаления | нет | да |
+
+- PostgreSQL 17, 2 хоста: `ru-central1-a` и `ru-central1-d`, без публичных IP. При отказе мастера реплика становится мастером автоматически, и адрес `c-<id>.rw...` начинает указывать на неё.
+- Автоматический бэкап каждый день в 22:00 UTC (01:00 МСК), обслуживание по воскресеньям в 02:00 UTC.
+- База и пользователь — `marketplace`. Пароль генерирует Terraform: `terraform output -raw db_password`.
+  Пароль хранится в tfstate открытым текстом (бакет со state закрыт).
+
+## Security Groups
+
+| Группа | Где применяется | Входящий трафик |
+|---|---|---|
+| `mp-k8s-main-<env>` | мастер и ноды | проверки балансировщика, весь трафик внутри группы, CIDR подов и сервисов, ICMP из `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`. Исходящий — весь |
+| `mp-k8s-master-<env>` | мастер | TCP 443, 6443 — отовсюду (у GitHub-раннеров нет постоянных IP; ограничивается переменной `master_allowed_cidrs`) |
+| `mp-k8s-nodes-<env>` | ноды | TCP 30000–32767 (NodePort) только из `10.0.0.0/16` — для ALB |
+| `mp-db-<env>` | PostgreSQL | TCP 6432 только из `mp-k8s-main-<env>`, то есть с нод k8s |
 
 ## Сервисные аккаунты
 
@@ -51,3 +101,14 @@ docker push cr.yandex/crp1qasoecq9g3dsjtoh/catalog:<tag>
 - `terraform plan` для dev — без изменений, инфраструктура соответствует коду.
 - Registry dev проверен: тестовый образ успешно запушен и скачан (затем удалён).
 - Пуш из CI под `mp-ci-dev` ещё не проверялся — для этого нужен ключ SA в секретах GitHub.
+- Добавлены модули `k8s` и `db`, подсеть `private-d`. Dev применён: 2 ноды `READY` (зоны a и d, без публичных IP),
+  PostgreSQL — мастер в a, реплика в d, оба `ALIVE`.
+- Prod применён: 3 ноды `READY` (2 в зоне a, 1 в d, без публичных IP), PostgreSQL — мастер в a, реплика в d, оба `ALIVE`.
+- `terraform plan` для dev и prod — без изменений.
+- Квоты облака увеличены заявкой `atdsmka3p84607nj17p5` (обращение VO068428): `mdb.cpu.count` 8, `mdb.memory.size` 32 ГБ,
+  HDD 256 ГБ и 8 vCPU в зонах a и d. Квота `compute.instanceMemory.size` (32 ГБ в зонах a и d) ещё на рассмотрении,
+  поэтому ноды prod по 6 ГБ: память ВМ в зоне a занята полностью (16 из 16 ГБ). Если квоту одобрят — можно вернуть 8 ГБ.
+- Заявка `atdct5th0ndiaid5gqdt` (обращение NM165073): `vpc.subnets.count` 20 (каждый кластер k8s занимает 2 скрытые
+  подсети под CIDR подов и сервисов), `vpc.securityGroups.count` 20.
+- Почти исчерпаны: `mdb.cpu.count` 8/8, `mdb.memory.size` 32/32 ГБ, память ВМ в зоне a 16/16 ГБ. Для добавления нод
+  или повышения класса хостов БД нужна новая заявка на квоты.
