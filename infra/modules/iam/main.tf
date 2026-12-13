@@ -11,6 +11,10 @@ locals {
     "k8s-nodes"   = ["container-registry.images.puller"]
     "functions"   = ["ai.vision.user", "storage.editor", "vpc.user"]
     "ci"          = ["container-registry.images.pusher", "k8s.cluster-api.editor"]
+    # Ключ catalog для presigned URL: ролей на каталог нет, запись в raw-uploads - через ACL бакета
+    "uploader" = []
+    # Триггер Object Storage вызывает функцию модерации
+    "triggers" = ["functions.functionInvoker"]
   }
 
   # Плоская карта привязок: "<аккаунт>-<роль>" -> {account, role}

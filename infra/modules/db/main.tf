@@ -5,10 +5,10 @@ terraform {
   }
 }
 
-# Доступ к БД только с нод k8s, порт 6432 (Odyssey/pgbouncer Managed PostgreSQL)
+# Доступ к БД только с нод k8s и из Cloud Functions, порт 6432 (пулер Managed PostgreSQL)
 resource "yandex_vpc_security_group" "db" {
   name        = "mp-db-${var.env}"
-  description = "PostgreSQL: доступ только с нод k8s"
+  description = "PostgreSQL: доступ только с нод k8s и из Cloud Functions"
   network_id  = var.network_id
 
   dynamic "ingress" {
@@ -18,6 +18,16 @@ resource "yandex_vpc_security_group" "db" {
       protocol          = "TCP"
       security_group_id = ingress.value
       port              = 6432
+    }
+  }
+
+  dynamic "ingress" {
+    for_each = var.allowed_cidrs
+    content {
+      description    = "PostgreSQL из Cloud Functions"
+      protocol       = "TCP"
+      v4_cidr_blocks = [ingress.value]
+      port           = 6432
     }
   }
 }
