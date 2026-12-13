@@ -6,3 +6,4 @@
 | 2026-12-13 | Диас, Санжар | Claude Code (Claude Opus 5.5) | Бизнес-логика catalog/orders/reviews, миграции Alembic, REST между сервисами, тесты | Неделя: бизнес-логика сервисов |
 | 2026-12-13 | Диас, Санжар | Claude Code (Claude Opus 5.5) | Cloud Function модерации фото (Vision moderation), тесты, проверка запроса к Vision API | Неделя: serverless и AI |
 | 2026-12-13 | Диас, Тамирлан | Claude Code (Claude Opus 5.5) | Terraform: Object Storage (бакеты, ACL, lifecycle), Cloud Function и триггер, доступ функции к БД | Неделя: serverless и storage |
+| 2026-12-13 | Диас, Тамирлан | Claude Code (Claude Opus 5.5) | Применение Object Storage и функции модерации в prod, проверка подключения функции к БД, обновление docs/infra.md | Неделя: serverless и storage |
