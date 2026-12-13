@@ -2,6 +2,7 @@ terraform {
   required_version = ">= 1.6"
   required_providers {
     yandex = { source = "yandex-cloud/yandex" }
+    tls    = { source = "hashicorp/tls" }
   }
 
   backend "s3" {
@@ -28,6 +29,8 @@ module "iam" {
   source    = "../../modules/iam"
   folder_id = var.folder_id
   env       = var.env
+
+  alb_ingress = true
 }
 
 # Сеть, подсети, NAT
@@ -57,6 +60,9 @@ module "k8s" {
 
   cluster_service_account_id = module.iam.service_account_ids["k8s-cluster"]
   node_service_account_id    = module.iam.service_account_ids["k8s-nodes"]
+
+  # NodePort доступен только балансировщику (он живёт в public-подсетях)
+  nodeport_allowed_cidrs = [module.vpc.subnet_cidrs["public-a"], module.vpc.subnet_cidrs["public-b"]]
 
   node_count         = 3
   node_memory        = 6 # квота compute.instanceMemory: 16 ГБ на зону (dev 4 + prod 2×6)
@@ -116,4 +122,16 @@ module "functions" {
   )
 
   depends_on = [module.iam]
+}
+
+# Внешний вход: статический IP, SG и TLS-сертификат для ALB.
+# Сам ALB создаёт ALB Ingress Controller по Ingress из devops/k8s/overlays/prod.
+# Только в prod и в одной зоне (2 ресурсные единицы, ~3 800 ₽/мес); в dev вход через port-forward.
+module "alb" {
+  source = "../../modules/alb"
+  env    = var.env
+
+  network_id   = module.vpc.network_id
+  address_zone = "ru-central1-a"
+  node_cidrs   = [module.vpc.subnet_cidrs["private-a"], module.vpc.subnet_cidrs["private-d"]]
 }

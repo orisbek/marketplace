@@ -58,6 +58,9 @@ module "k8s" {
   cluster_service_account_id = module.iam.service_account_ids["k8s-cluster"]
   node_service_account_id    = module.iam.service_account_ids["k8s-nodes"]
 
+  # NodePort доступен только балансировщику (он живёт в public-подсетях)
+  nodeport_allowed_cidrs = [module.vpc.subnet_cidrs["public-a"], module.vpc.subnet_cidrs["public-b"]]
+
   node_count       = 2
   node_preemptible = true
 
