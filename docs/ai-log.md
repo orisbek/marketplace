@@ -8,3 +8,4 @@
 | 2026-12-13 | Диас, Тамирлан | Claude Code (Claude Opus 5.5) | Terraform: Object Storage (бакеты, ACL, lifecycle), Cloud Function и триггер, доступ функции к БД | Неделя: serverless и storage |
 | 2026-12-13 | Диас, Тамирлан | Claude Code (Claude Opus 5.5) | Применение Object Storage и функции модерации в prod, проверка подключения функции к БД, обновление docs/infra.md | Неделя: serverless и storage |
 | 2026-12-13 | Тамирлан | Claude Code (Claude Opus 5.5) | Манифесты k8s (kustomize base + overlays dev/prod), стадии build-push и deploy в CI | Неделя: k8s и CI/CD |
+| 2026-12-22 | Диас | Claude Code (Claude Opus 5.5) | Локальный стенд в kind: CloudNativePG (primary + replica), MinIO, overlay local, скрипты up/down, проверка failover БД и presigned-загрузки | Неделя: локальный стенд вместо облака |

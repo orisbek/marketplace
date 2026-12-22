@@ -18,6 +18,7 @@ backend/functions/     Cloud Function moderation: SafeSearch
 devops/k8s/            манифесты Kubernetes
 .github/workflows/     CI/CD
 devops/load-tests/     k6
+devops/local/          локальный стенд в kind (бесплатная замена облака), см. devops/local/README.md
 frontend/              React (Vite)
 docs/                  API, схема БД, FinOps, лог использования ИИ
 ```

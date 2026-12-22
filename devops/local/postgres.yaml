@@ -1,0 +1,29 @@
+# PostgreSQL вместо Managed PostgreSQL: оператор CloudNativePG.
+# 2 инстанса (primary + реплика с потоковой репликацией) на разных воркерах ("зонах").
+# При падении primary оператор сам промоутит реплику, сервис mp-pg-rw переключается на неё —
+# так же, как адрес c-<id>.rw.mdb.yandexcloud.net в облаке.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: mp-pg
+  namespace: marketplace
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:17
+  primaryUpdateStrategy: unsupervised
+  bootstrap:
+    initdb:
+      database: marketplace
+      owner: marketplace
+      # Пароль генерирует оператор: Secret mp-pg-app (ключи username/password/uri)
+  storage:
+    size: 1Gi
+  affinity:
+    topologyKey: topology.kubernetes.io/zone
+    podAntiAffinityType: required
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
