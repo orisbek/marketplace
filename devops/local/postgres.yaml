@@ -15,7 +15,9 @@ spec:
     initdb:
       database: marketplace
       owner: marketplace
-      # Пароль генерирует оператор: Secret mp-pg-app (ключи username/password/uri)
+      # Пароль генерирует Terraform (infra/environments/local), как modules/db в облаке
+      secret:
+        name: mp-pg-credentials
   storage:
     size: 1Gi
   affinity:

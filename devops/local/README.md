@@ -1,7 +1,8 @@
 # Локальный стенд (kind) — бесплатная замена облака
 
 Весь стенд работает в Docker на ноутбуке и повторяет архитектуру из Yandex Cloud.
-Манифесты сервисов те же (`devops/k8s/base`), отличается только overlay `devops/k8s/overlays/local`.
+Как и в облаке, платформу описывает **Terraform** (`infra/environments/local`), а приложение деплоится kustomize:
+манифесты сервисов те же (`devops/k8s/base`), отличается только overlay `devops/k8s/overlays/local`.
 
 | В облаке | Локально |
 |---|---|
@@ -17,7 +18,7 @@
 
 ## Требования
 
-Docker Desktop (≥ 4 CPU, 8 ГБ памяти; с мониторингом — 10 ГБ), `kind`, `kubectl`, `helm`, `openssl`, Git Bash на Windows.
+Docker Desktop (≥ 4 CPU, 8 ГБ памяти; с мониторингом — 10 ГБ), `terraform`, `kind`, `kubectl`, Git Bash на Windows.
 Без мониторинга: `MONITORING=0 bash devops/local/up.sh`.
 
 ```powershell
@@ -27,7 +28,7 @@ winget install Kubernetes.kind
 ## Запуск
 
 ```bash
-bash devops/local/up.sh     # первый запуск 5–10 минут, повторный пересобирает образы и перекатывает сервисы
+bash devops/local/up.sh     # первый запуск 15–25 минут (скачивание образов), повторный — ~5 минут
 bash devops/local/down.sh   # удалить всё
 ```
 
@@ -37,8 +38,8 @@ bash devops/local/down.sh   # удалить всё
 | Orders | http://localhost:8082/docs |
 | Reviews | http://localhost:8083/docs |
 | MinIO S3 API | http://localhost:9000 (на этот адрес подписываются presigned URL) |
-| MinIO консоль | http://localhost:9001, логин `admin`, пароль — в Secret `minio-creds` |
-| Grafana | http://localhost:3000/d/marketplace, логин `admin`, пароль — в Secret `monitoring/grafana-admin` |
+| MinIO консоль | http://localhost:9001, логин `admin`, пароль: `terraform -chdir=infra/environments/local output -raw minio_root_password` |
+| Grafana | http://localhost:3000/d/marketplace, логин `admin`, пароль: `terraform -chdir=infra/environments/local output -raw grafana_admin_password` |
 | Prometheus | http://localhost:9090 (алерты: /alerts) |
 | Alertmanager | http://localhost:9093 |
 
@@ -49,6 +50,28 @@ alias kl='kubectl --context kind-mp-local -n marketplace'
 kl get pods -o wide        # поды разнесены по воркерам (зонам)
 kl get hpa
 kl get cluster mp-pg       # состояние PostgreSQL: primary, число готовых инстансов
+```
+
+## Terraform (`infra/environments/local`)
+
+| Файл | Что описывает | Аналог в облаке |
+|---|---|---|
+| `cluster.tf` | kind: control-plane + 2 воркера с зонами, порты на localhost | `modules/k8s` |
+| `platform.tf` | metrics-server, оператор CloudNativePG, namespace | — |
+| `data.tf` | PostgreSQL primary+replica, MinIO + Job настройки бакетов, пароли (`random_password`), секреты приложения | `modules/db`, `modules/storage` |
+| `monitoring.tf` | kube-prometheus-stack, Loki, Alloy, ServiceMonitor/PodMonitor, алерты, дашборд | `modules/monitoring` |
+
+`up.sh` = `terraform apply` + сборка образов + `kubectl apply -k`. Образы из `images.txt` перед этим скачиваются
+на хосте и загружаются в kind: изнутри kind внешние registry отвечают очень медленно.
+
+```bash
+cd infra/environments/local
+terraform plan                          # на поднятом стенде: No changes
+terraform plan -var db_instances=1      # демо: diff "instances: 2 -> 1" у PostgreSQL
+terraform apply -var db_instances=1     # применить: оператор удалит реплику
+terraform apply                         # вернуть 2 инстанса
+terraform output urls
+terraform destroy                       # удалить стенд ресурс за ресурсом (быстрее: devops/local/down.sh)
 ```
 
 ## Сценарии защиты

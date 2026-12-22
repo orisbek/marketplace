@@ -12,7 +12,7 @@ Production-grade инфраструктура в Yandex Cloud. Команда: 3
 ```
 infra/bootstrap        Terraform: бакет для state (локальный state, один раз)
 infra/modules/         iam, vpc, k8s, db, storage, functions, alb, monitoring
-infra/environments/    dev, prod
+infra/environments/    dev, prod, local (kind-стенд на ноутбуке)
 backend/services/      catalog, orders, reviews (FastAPI + Alembic-миграции)
 backend/functions/     Cloud Function moderation: SafeSearch
 devops/k8s/            манифесты Kubernetes
