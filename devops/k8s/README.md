@@ -18,7 +18,7 @@ devops/k8s/
   `readinessProbe` на `/ready` (проверяет БД: при недоступной БД под выводится из балансировки, но не перезапускается).
 - **Service** — NodePort (catalog 30081, orders 30082, reviews 30083), порт 8000. Сервисы ходят друг к другу
   по `http://<svc>:8000`. NodePort нужен ALB; SG нод пускает на него только подсети балансировщика.
-- **HPA** — по CPU 70 %. `replicas` в Deployment не задан, чтобы `kubectl apply` не сбрасывал число реплик.
+- **HPA** — по CPU 60 % (требование ТЗ). `replicas` в Deployment не задан, чтобы `kubectl apply` не сбрасывал число реплик.
 - Миграции Alembic выполняет сам контейнер при старте (`RUN_MIGRATIONS=true`, под advisory lock).
   Схему `catalog.*`, в том числе `product_images`, создаёт catalog: функция модерации начнёт работать после его первого деплоя.
 
