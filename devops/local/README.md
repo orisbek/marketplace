@@ -60,6 +60,19 @@ kl delete pod -l app.kubernetes.io/name=catalog
 kl get pods -w
 ```
 
+**Нагрузочный тест + HPA** (`devops/load-tests/load.js`, k6: `winget install GrafanaLabs.k6`):
+
+```bash
+kl get hpa -w                          # в отдельном окне
+k6 run devops/load-tests/load.js       # 30 с разогрев, 2 мин рост до 40 VU, 3 мин пик, 30 с спад
+```
+
+Покупатели листают каталог: список товаров, карточка, категории, отзывы, рейтинг, свои заказы.
+CPU catalog и reviews поднимается выше 60 % от requests — HPA добавляет поды (локально до 3, в prod до 5).
+На дашборде видно рост RPS, панели «Реплики» и «CPU подов относительно requests».
+Пороги k6: ошибок < 1 %, p95 < 1 с — тест проверяет, что масштабирование проходит без ошибок.
+Через ~5 минут после теста HPA возвращает поды к минимуму (`stabilizationWindowSeconds: 300`).
+
 **Failover мастера БД** — оператор промоутит реплику, `mp-pg-rw` переключается на новый primary:
 
 ```bash
