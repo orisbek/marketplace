@@ -34,3 +34,6 @@ dist/
 .env.local
 # zip функций, собирает Terraform
 .build/
+
+# kubeconfig kind-кластера (с клиентским ключом), его пишет провайдер tehcyx/kind
+infra/environments/local/*-config

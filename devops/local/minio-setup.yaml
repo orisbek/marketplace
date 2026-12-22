@@ -1,0 +1,58 @@
+# Бакеты, права (аналог ACL) и lifecycle. Идемпотентно: можно перезапускать.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-setup
+  namespace: marketplace
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: bitnamilegacy/minio-client:latest
+          env:
+            - { name: MC_CONFIG_DIR, value: /tmp/.mc }
+          envFrom:
+            - secretRef: { name: minio-creds }
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              mc alias set local http://minio:9000 "$ROOT_USER" "$ROOT_PASSWORD"
+
+              # Бакеты приватные: анонимного доступа нет
+              mc mb --ignore-existing local/raw-uploads local/processed-data
+              mc anonymous set none local/raw-uploads
+              mc anonymous set none local/processed-data
+
+              # Lifecycle: raw-uploads — удаление через 7 дней
+              mc ilm rule ls local/raw-uploads 2>/dev/null | grep -q 'Expiration' \
+                || mc ilm rule add --expire-days 7 local/raw-uploads
+
+              # Права по принципу наименьших привилегий (аналог ACL бакетов в облаке)
+              cat > /tmp/uploader.json <<'EOF'
+              {"Version":"2012-10-17","Statement":[
+                {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject"],"Resource":["arn:aws:s3:::raw-uploads/*"]}]}
+              EOF
+              cat > /tmp/moderation.json <<'EOF'
+              {"Version":"2012-10-17","Statement":[
+                {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::raw-uploads/*"]},
+                {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::processed-data/*"]}]}
+              EOF
+              mc admin policy create local uploader /tmp/uploader.json
+              mc admin policy create local moderation /tmp/moderation.json
+
+              mc admin user add local "$UPLOADER_KEY" "$UPLOADER_SECRET"
+              mc admin user add local "$MODERATION_KEY" "$MODERATION_SECRET"
+              mc admin policy attach local uploader --user "$UPLOADER_KEY" || true
+              mc admin policy attach local moderation --user "$MODERATION_KEY" || true
+
+              # Триггер модерации: загрузка в raw-uploads/products/* -> webhook MODERATION
+              mc event ls local/raw-uploads | grep -q 'arn:minio:sqs::MODERATION:webhook' \
+                || mc event add local/raw-uploads arn:minio:sqs::MODERATION:webhook \
+                     --event put --prefix products/
+
+              # CORS для PUT из браузера: MinIO по умолчанию разрешает любые Origin
+              echo "MinIO готов"
