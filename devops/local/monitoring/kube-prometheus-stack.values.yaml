@@ -1,0 +1,58 @@
+# kube-prometheus-stack на kind: Prometheus + Alertmanager + Grafana + node-exporter + kube-state-metrics.
+# Аналог Yandex Monitoring (метрики нод, подов, сервисов, БД) и алертов.
+
+# Компоненты control-plane в kind недоступны снаружи — без них нет ложных алертов "target down"
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090 # localhost:9090
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 3d
+    # Подхватывать ServiceMonitor/PodMonitor/PrometheusRule из любых namespace без метки release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 30093 # localhost:9093
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+
+grafana:
+  service:
+    type: NodePort
+    nodePort: 30300 # localhost:3000
+  admin:
+    existingSecret: grafana-admin # создаёт up.sh
+    userKey: admin-user
+    passwordKey: admin-password
+  defaultDashboardsTimezone: browser
+  # Дашборды из ConfigMap с меткой grafana_dashboard=1 (наш — marketplace-dashboard)
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring:3100
+      jsonData:
+        maxLines: 1000
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }

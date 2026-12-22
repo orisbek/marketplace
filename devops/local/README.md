@@ -12,10 +12,13 @@
 | ALB | NodePort + проброс портов kind на localhost |
 | Cloud Function + триггер Object Storage | Deployment `moderation`: MinIO шлёт webhook на загрузку в `raw-uploads/products/*`, код обработки тот же (`moderation.py`) |
 | Vision (moderation) | NudeNet — open-source ONNX-детектор на CPU (`backend/functions/moderation/local`) |
+| Yandex Monitoring + алерты | Prometheus + Grafana + Alertmanager (kube-prometheus-stack), метрики сервисов `/metrics`, PostgreSQL — экспортер CloudNativePG |
+| Cloud Logging | Loki + Grafana Alloy, метка `level` из JSON-логов |
 
 ## Требования
 
-Docker Desktop (≥ 4 CPU, 8 ГБ памяти), `kind`, `kubectl`, `openssl`, Git Bash на Windows.
+Docker Desktop (≥ 4 CPU, 8 ГБ памяти; с мониторингом — 10 ГБ), `kind`, `kubectl`, `helm`, `openssl`, Git Bash на Windows.
+Без мониторинга: `MONITORING=0 bash devops/local/up.sh`.
 
 ```powershell
 winget install Kubernetes.kind
@@ -35,6 +38,9 @@ bash devops/local/down.sh   # удалить всё
 | Reviews | http://localhost:8083/docs |
 | MinIO S3 API | http://localhost:9000 (на этот адрес подписываются presigned URL) |
 | MinIO консоль | http://localhost:9001, логин `admin`, пароль — в Secret `minio-creds` |
+| Grafana | http://localhost:3000/d/marketplace, логин `admin`, пароль — в Secret `monitoring/grafana-admin` |
+| Prometheus | http://localhost:9090 (алерты: /alerts) |
+| Alertmanager | http://localhost:9093 |
 
 Все команды ниже — с явным контекстом, чтобы не задеть облачные кластеры в kubeconfig:
 
@@ -85,3 +91,46 @@ kl logs deploy/moderation -f      # JSON-логи: verdict, scores, product_stat
 # товар -> POST /products/{id}/upload-url -> PUT файла -> POST /products/{id}/publish
 # через 1–2 с: GET /products/{id}/images/{image_id} -> approved / rejected
 ```
+
+## Мониторинг и логи
+
+Файлы: `devops/local/monitoring/`.
+
+- **Метрики сервисов.** catalog, orders и reviews отдают `/metrics` (`http_requests_total` по маршруту и коду,
+  `http_request_duration_seconds`). Наружу через Ingress `/metrics` не публикуется. Сбор — `scrape.yaml`.
+- **Метрики БД** — экспортер CloudNativePG: транзакции, соединения, отставание реплики, число живых инстансов.
+- **Дашборд `Marketplace`** (`marketplace-dashboard.json`): CPU/RAM узлов, RPS, 5xx, p95, реплики HPA и CPU подов
+  относительно requests, PostgreSQL, ошибки из логов.
+- **Алерты** (`alerts.yaml`):
+
+  | Алерт | Условие |
+  |---|---|
+  | `NodeHighCPU` | CPU узла > 80 % дольше 3 минут |
+  | `HighHttp5xxRate` | доля 5xx у сервиса > 5 % дольше 2 минут |
+  | `PostgresInstanceDown` | живых инстансов PostgreSQL меньше 2 дольше 1 минуты |
+  | `HPAAtMaxReplicas` | HPA на максимуме реплик дольше 5 минут |
+
+- **Логи.** Alloy читает логи подов namespace `marketplace` и отправляет в Loki, поле `level` из JSON становится меткой.
+  В Grafana → Explore → Loki:
+
+  ```
+  {namespace="marketplace", level="ERROR"}                 # все ошибки
+  {namespace="marketplace", app="catalog"} | json | status >= 500
+  {namespace="marketplace", app="moderation"} | json | verdict="rejected"
+  ```
+
+**Демо алерта (проверено, ~3 минуты):** остановить catalog — orders не сможет зарезервировать товар и ответит 503.
+
+```bash
+kl scale deploy/catalog --replicas=0
+# в другом окне слать заказы, например k6 или в цикле:
+#   curl -X POST localhost:8082/orders -H "X-User-Id: <uuid>" -H 'Content-Type: application/json' \
+#        -d '{"items":[{"product_id":"<id>","quantity":1}]}'
+```
+
+На дашборде растут «Ошибки HTTP 5xx» и «Ошибки в логах», в Loki видны строки `upstream call failed`.
+`HighHttp5xxRate` через ~1 минуту переходит в `pending`, ещё через 2 — в `firing` и появляется в Alertmanager.
+Вернуть: `kl scale deploy/catalog --replicas=1`.
+
+`PostgresInstanceDown` при `kl delete pod <primary>` обычно не успевает сработать: CloudNativePG пересоздаёт под
+быстрее, чем за минуту (`for: 1m`). Сам failover виден на панели «Инстансы PostgreSQL».

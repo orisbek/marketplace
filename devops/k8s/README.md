@@ -88,7 +88,7 @@ kubectl -n marketplace port-forward svc/catalog 8001:8000       # http://localho
   Сертификат самоподписанный (импортирован в Certificate Manager), поэтому `curl -k` / предупреждение в браузере.
   HTTP (80) отвечает редиректом на HTTPS.
 - **Наружу только публичное API** (белый список путей в Ingress): `/products…`, `/categories…`, `/orders…`, `/reviews/{id}`.
-  `/internal/*`, `/health`, `/ready`, `/docs` маршрутов не имеют — ALB отвечает 404, до подов запрос не доходит.
+  `/internal/*`, `/health`, `/ready`, `/docs`, `/metrics` маршрутов не имеют — ALB отвечает 404, до подов запрос не доходит.
   Это проверяет шаг `Smoke test via ALB` в CI после каждого деплоя в prod.
 - **Стоимость:** ALB в одной зоне с потолком 2 ресурсные единицы — около 3 800 ₽/мес (2 × 2,63 ₽/ч).
   В dev внешнего входа нет (экономия), там `kubectl port-forward`.

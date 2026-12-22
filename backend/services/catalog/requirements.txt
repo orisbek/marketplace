@@ -4,4 +4,5 @@ sqlalchemy==2.0.36
 psycopg[binary]==3.2.3
 alembic==1.14.0
 httpx==0.28.1
+prometheus-client==0.21.1
 boto3==1.35.99  # 1.36+ включает checksum по умолчанию, Yandex Object Storage его не поддерживает
