@@ -19,8 +19,11 @@ metadata:
     ingress.alb.yc.io/group-name: marketplace
     ingress.alb.yc.io/use-regex: "true"
     ingress.alb.yc.io/request-timeout: 30s
-    # Одна зона (public-a) и потолок 2 ресурсные единицы: минимальная стоимость ALB
+    # Одна зона (public-a) и потолок 2 ресурсные единицы: минимальная стоимость ALB.
+    # min-zone-size задаём явно: без него контроллер v0.2.27 не подставляет дефолт и API отвечает
+    # "min zone size must be >= 2". Условие: max-size >= зоны * min-zone-size.
     ingress.alb.yc.io/subnets: e9b91m1g1mgi5a1c6oa0
+    ingress.alb.yc.io/autoscale-min-zone-size: "2"
     ingress.alb.yc.io/autoscale-max-size: "2"
     ingress.alb.yc.io/security-groups: enpcb4lectodm8hkkv43
     ingress.alb.yc.io/external-ipv4-address: 89.169.139.143
