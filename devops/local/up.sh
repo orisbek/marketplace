@@ -48,7 +48,12 @@ if ! k -n "$NS" get secret minio-creds >/dev/null 2>&1; then
     --from-literal=UPLOADER_KEY=uploader \
     --from-literal=UPLOADER_SECRET="$(rand 16)" \
     --from-literal=MODERATION_KEY=moderation \
-    --from-literal=MODERATION_SECRET="$(rand 16)"
+    --from-literal=MODERATION_SECRET="$(rand 16)" \
+    --from-literal=WEBHOOK_TOKEN="$(rand 32)"
+fi
+# Стенд, поднятый до появления модерации: дописываем токен webhook
+if [ -z "$(k -n "$NS" get secret minio-creds -o jsonpath='{.data.WEBHOOK_TOKEN}')" ]; then
+  k -n "$NS" patch secret minio-creds -p "{\"stringData\":{\"WEBHOOK_TOKEN\":\"$(rand 32)\"}}"
 fi
 
 step "PostgreSQL и MinIO"
@@ -61,6 +66,9 @@ for s in $SERVICES; do
   docker build -q -t "mp/$s:local" "backend/services/$s"
   kind load docker-image --name "$CLUSTER" "mp/$s:local"
 done
+docker build -q -t mp/moderation:local \
+  -f backend/functions/moderation/local/Dockerfile backend/functions/moderation
+kind load docker-image --name "$CLUSTER" mp/moderation:local
 
 step "Ожидание PostgreSQL (primary + replica)"
 # Ресурс Cluster появляется сразу, condition Ready — когда оба инстанса подняты
@@ -79,12 +87,20 @@ k -n "$NS" create secret generic catalog-s3 \
   --from-literal=AWS_ACCESS_KEY_ID="$(secret_val minio-creds UPLOADER_KEY)" \
   --from-literal=AWS_SECRET_ACCESS_KEY="$(secret_val minio-creds UPLOADER_SECRET)" \
   --dry-run=client -o yaml | k apply -f -
+k -n "$NS" create secret generic moderation-secrets \
+  --from-literal=DATABASE_URL="postgresql+psycopg://marketplace:$DB_PASSWORD@mp-pg-rw:5432/marketplace" \
+  --from-literal=AWS_ACCESS_KEY_ID="$(secret_val minio-creds MODERATION_KEY)" \
+  --from-literal=AWS_SECRET_ACCESS_KEY="$(secret_val minio-creds MODERATION_SECRET)" \
+  --from-literal=WEBHOOK_TOKEN="$(secret_val minio-creds WEBHOOK_TOKEN)" \
+  --dry-run=client -o yaml | k apply -f -
 
-step "Деплой сервисов (overlay local)"
+step "Деплой сервисов (overlay local) и модерации"
 k apply -k devops/k8s/overlays/local
-# Тег образа не меняется (local), поэтому новый образ подхватываем перезапуском
-for s in $SERVICES; do k -n "$NS" rollout restart "deploy/$s" >/dev/null; done
-for s in $SERVICES; do k -n "$NS" rollout status "deploy/$s" --timeout=300s; done
+k apply -f devops/local/moderation.yaml
+# Тег образа не меняется (local), поэтому новый образ подхватываем перезапуском.
+# MinIO тоже перезапускаем: настройки webhook читаются только при старте.
+for s in $SERVICES moderation minio; do k -n "$NS" rollout restart "deploy/$s" >/dev/null; done
+for s in $SERVICES moderation minio; do k -n "$NS" rollout status "deploy/$s" --timeout=300s; done
 k -n "$NS" wait job/minio-setup --for=condition=Complete --timeout=180s
 
 step "Готово"

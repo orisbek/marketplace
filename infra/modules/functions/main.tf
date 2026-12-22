@@ -13,7 +13,7 @@ data "archive_file" "moderation" {
   type        = "zip"
   source_dir  = var.source_dir
   output_path = "${path.module}/.build/moderation-${var.env}.zip"
-  excludes    = ["tests", "__pycache__", "requirements-dev.txt", "pytest.ini", ".pytest_cache", ".ruff_cache"]
+  excludes    = ["tests", "local", "__pycache__", "requirements-dev.txt", "pytest.ini", ".pytest_cache", ".ruff_cache"]
 }
 
 # Ключ для Object Storage (скачать из raw-uploads, скопировать в processed-data)

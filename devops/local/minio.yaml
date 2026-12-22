@@ -30,6 +30,14 @@ spec:
               valueFrom: { secretKeyRef: { name: minio-creds, key: ROOT_USER } }
             - name: MINIO_ROOT_PASSWORD
               valueFrom: { secretKeyRef: { name: minio-creds, key: ROOT_PASSWORD } }
+            # Webhook на сервис модерации (аналог триггера Object Storage -> Cloud Function).
+            # Подписка бакета на событие — в Job minio-setup (mc event add).
+            - { name: MINIO_NOTIFY_WEBHOOK_ENABLE_MODERATION, value: "on" }
+            - { name: MINIO_NOTIFY_WEBHOOK_ENDPOINT_MODERATION, value: "http://moderation:8080/events" }
+            - name: MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_MODERATION
+              valueFrom: { secretKeyRef: { name: minio-creds, key: WEBHOOK_TOKEN } }
+            # Очередь: пока модерация недоступна или отвечает 5xx, события копятся и досылаются
+            - { name: MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_MODERATION, value: /queue }
           ports:
             - { name: s3, containerPort: 9000 }
             - { name: console, containerPort: 9001 }
@@ -44,10 +52,14 @@ spec:
             limits: { memory: 512Mi }
           volumeMounts:
             - { name: data, mountPath: /data }
+            - { name: queue, mountPath: /queue }
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: minio-data
+        # Не на PVC с данными: любой каталог в /data MinIO считает бакетом
+        - name: queue
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -125,6 +137,11 @@ spec:
               mc admin user add local "$MODERATION_KEY" "$MODERATION_SECRET"
               mc admin policy attach local uploader --user "$UPLOADER_KEY" || true
               mc admin policy attach local moderation --user "$MODERATION_KEY" || true
+
+              # Триггер модерации: загрузка в raw-uploads/products/* -> webhook MODERATION
+              mc event ls local/raw-uploads | grep -q 'arn:minio:sqs::MODERATION:webhook' \
+                || mc event add local/raw-uploads arn:minio:sqs::MODERATION:webhook \
+                     --event put --prefix products/
 
               # CORS для PUT из браузера: MinIO по умолчанию разрешает любые Origin
               echo "MinIO готов"

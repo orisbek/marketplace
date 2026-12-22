@@ -1,0 +1,81 @@
+# Модерация фото на локальном стенде — аналог Cloud Function mp-moderation-<env> с триггером.
+# MinIO при загрузке в raw-uploads/products/* шлёт webhook на http://moderation:8080/events
+# (настройка в minio.yaml). Код тот же, что у функции (backend/functions/moderation/moderation.py),
+# вместо Yandex Vision — open-source детектор NudeNet (backend/functions/moderation/local).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: moderation
+  namespace: marketplace
+  labels:
+    app.kubernetes.io/name: moderation
+    app.kubernetes.io/part-of: marketplace
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: moderation
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: moderation
+        app.kubernetes.io/part-of: marketplace
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: moderation
+          image: mp/moderation:local
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - { name: S3_ENDPOINT_URL, value: "http://minio:9000" }
+            - { name: S3_REGION, value: us-east-1 }
+            - { name: S3_PROCESSED_BUCKET, value: processed-data }
+            - { name: ADULT_THRESHOLD, value: "0.5" }
+            - { name: GRUESOME_THRESHOLD, value: "0.5" }
+          # DATABASE_URL, AWS_ACCESS_KEY_ID/SECRET (пользователь MinIO moderation), WEBHOOK_TOKEN
+          envFrom:
+            - secretRef:
+                name: moderation-secrets
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: moderation
+  namespace: marketplace
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: moderation
+  ports:
+    - { name: http, port: 8080, targetPort: http }
