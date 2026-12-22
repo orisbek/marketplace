@@ -1,0 +1,147 @@
+# MinIO вместо Object Storage (S3 API совместим, код catalog не меняется).
+# Root-ключ и ключи пользователей — Secret minio-creds (создаёт up.sh, в git не попадает).
+# Официальные образы minio/minio и minio/mc больше не публикуются: сервер - сборка MinIO
+# из исходников от coollabsio, клиент mc - bitnamilegacy (заморожен, для разовой настройки хватает).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: marketplace
+  labels:
+    app.kubernetes.io/name: minio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio
+    spec:
+      containers:
+        - name: minio
+          image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+          args: ["server", "/data", "--console-address", ":9001"]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: minio-creds, key: ROOT_USER } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: minio-creds, key: ROOT_PASSWORD } }
+            # Webhook на сервис модерации (аналог триггера Object Storage -> Cloud Function).
+            # Подписка бакета на событие — в Job minio-setup (mc event add).
+            - { name: MINIO_NOTIFY_WEBHOOK_ENABLE_MODERATION, value: "on" }
+            - { name: MINIO_NOTIFY_WEBHOOK_ENDPOINT_MODERATION, value: "http://moderation:8080/events" }
+            - name: MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_MODERATION
+              valueFrom: { secretKeyRef: { name: minio-creds, key: WEBHOOK_TOKEN } }
+            # Очередь: пока модерация недоступна или отвечает 5xx, события копятся и досылаются
+            - { name: MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_MODERATION, value: /queue }
+          ports:
+            - { name: s3, containerPort: 9000 }
+            - { name: console, containerPort: 9001 }
+          readinessProbe:
+            httpGet: { path: /minio/health/ready, port: s3 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /minio/health/live, port: s3 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: queue, mountPath: /queue }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: minio-data
+        # Не на PVC с данными: любой каталог в /data MinIO считает бакетом
+        - name: queue
+          emptyDir: {}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: minio-data
+  namespace: marketplace
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+# NodePort: kind пробрасывает 30900 -> localhost:9000, 30901 -> localhost:9001.
+# Presigned URL подписываются на http://localhost:9000, поэтому загрузка с хоста идёт напрямую.
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: marketplace
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: minio
+  ports:
+    - { name: s3, port: 9000, targetPort: s3, nodePort: 30900 }
+    - { name: console, port: 9001, targetPort: console, nodePort: 30901 }
+---
+# Бакеты, права (аналог ACL) и lifecycle. Идемпотентно: можно перезапускать.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-setup
+  namespace: marketplace
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: bitnamilegacy/minio-client:latest
+          env:
+            - { name: MC_CONFIG_DIR, value: /tmp/.mc }
+          envFrom:
+            - secretRef: { name: minio-creds }
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              mc alias set local http://minio:9000 "$ROOT_USER" "$ROOT_PASSWORD"
+
+              # Бакеты приватные: анонимного доступа нет
+              mc mb --ignore-existing local/raw-uploads local/processed-data
+              mc anonymous set none local/raw-uploads
+              mc anonymous set none local/processed-data
+
+              # Lifecycle: raw-uploads — удаление через 7 дней
+              mc ilm rule ls local/raw-uploads 2>/dev/null | grep -q 'Expiration' \
+                || mc ilm rule add --expire-days 7 local/raw-uploads
+
+              # Права по принципу наименьших привилегий (аналог ACL бакетов в облаке)
+              cat > /tmp/uploader.json <<'EOF'
+              {"Version":"2012-10-17","Statement":[
+                {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject"],"Resource":["arn:aws:s3:::raw-uploads/*"]}]}
+              EOF
+              cat > /tmp/moderation.json <<'EOF'
+              {"Version":"2012-10-17","Statement":[
+                {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::raw-uploads/*"]},
+                {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::processed-data/*"]}]}
+              EOF
+              mc admin policy create local uploader /tmp/uploader.json
+              mc admin policy create local moderation /tmp/moderation.json
+
+              mc admin user add local "$UPLOADER_KEY" "$UPLOADER_SECRET"
+              mc admin user add local "$MODERATION_KEY" "$MODERATION_SECRET"
+              mc admin policy attach local uploader --user "$UPLOADER_KEY" || true
+              mc admin policy attach local moderation --user "$MODERATION_KEY" || true
+
+              # Триггер модерации: загрузка в raw-uploads/products/* -> webhook MODERATION
+              mc event ls local/raw-uploads | grep -q 'arn:minio:sqs::MODERATION:webhook' \
+                || mc event add local/raw-uploads arn:minio:sqs::MODERATION:webhook \
+                     --event put --prefix products/
+
+              # CORS для PUT из браузера: MinIO по умолчанию разрешает любые Origin
+              echo "MinIO готов"

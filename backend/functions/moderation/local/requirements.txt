@@ -1,0 +1,2 @@
+-r ../requirements.txt
+nudenet==3.4.2  # ONNX-детектор (onnxruntime + opencv-headless), модель внутри пакета

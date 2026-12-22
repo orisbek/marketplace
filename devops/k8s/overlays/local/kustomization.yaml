@@ -1,0 +1,35 @@
+# local: kind-кластер (devops/local). Образы собираются локально и грузятся в kind,
+# S3 — MinIO внутри кластера, PostgreSQL — CloudNativePG. Запуск: devops/local/up.sh
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: marketplace
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: ConfigMap
+      name: catalog-config
+    patch: |-
+      - op: replace
+        path: /data/S3_RAW_BUCKET
+        value: raw-uploads
+      # Адрес, на который подписываются presigned URL: клиент на хосте ходит в MinIO через kind-порт
+      - op: replace
+        path: /data/S3_ENDPOINT_URL
+        value: http://localhost:9000
+      - op: replace
+        path: /data/S3_REGION
+        value: us-east-1
+      - op: replace
+        path: /data/SEED_DEMO_DATA
+        value: "true"
+images:
+  - name: catalog
+    newName: mp/catalog
+    newTag: local
+  - name: orders
+    newName: mp/orders
+    newTag: local
+  - name: reviews
+    newName: mp/reviews
+    newTag: local
