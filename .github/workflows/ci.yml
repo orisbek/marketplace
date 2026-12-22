@@ -239,7 +239,7 @@ jobs:
           # Служебные пути наружу закрыты: 404 от самого ALB.
           # Ответ приложения ({"detail": ...}) означал бы, что запрос дошёл до сервиса.
           for path in /internal/products/00000000-0000-0000-0000-000000000000 /internal/stock/reserve \
-                      /internal/orders/00000000-0000-0000-0000-000000000000 /health /ready /docs; do
+                      /internal/orders/00000000-0000-0000-0000-000000000000 /health /ready /docs /metrics; do
             body="$(curl -sk -w '\n%{http_code}' "$BASE$path")"
             code="$(printf '%s' "$body" | tail -n1)"
             if [ "$code" != 404 ] || printf '%s' "$body" | grep -q '"detail"'; then

@@ -1,4 +1,4 @@
-"""Общая инфраструктура сервиса: логи, request id, БД, идентификация, вызовы соседей.
+"""Общая инфраструктура сервиса: логи, метрики, request id, БД, идентификация, вызовы соседей.
 
 Файл одинаковый в catalog, orders и reviews (каждый сервис собирается отдельным
 образом, поэтому общий пакет не используется). Меняете здесь - меняйте во всех трёх.
@@ -17,7 +17,8 @@ from typing import Annotated, Any, Generic, TypeVar
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -56,6 +57,28 @@ def setup_logging() -> None:
 
 
 logger = logging.getLogger(SERVICE_NAME)
+
+# ---------------------------------------------------------------------------
+# Метрики Prometheus (/metrics): RPS, ошибки 5xx, время ответа.
+# path - шаблон маршрута (/products/{product_id}), а не реальный URL: иначе на каждый id
+# появлялся бы новый временной ряд. Имя сервиса добавляет сборщик (метка service/job).
+# ---------------------------------------------------------------------------
+
+HTTP_REQUESTS = Counter(
+    "http_requests_total", "HTTP-запросы по маршруту и коду ответа", ["method", "path", "status"]
+)
+HTTP_LATENCY = Histogram(
+    "http_request_duration_seconds",
+    "Время обработки HTTP-запроса",
+    ["method", "path"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
+
+
+def route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    return getattr(route, "path", None) or "unmatched"
+
 
 # ---------------------------------------------------------------------------
 # БД
@@ -179,7 +202,8 @@ class Page(BaseModel, Generic[T]):
 # Приложение: middleware, health/ready, обработчики ошибок
 # ---------------------------------------------------------------------------
 
-_QUIET_PATHS = {"/health", "/ready"}
+# Пробы и сбор метрик не логируем и не считаем в метриках
+_QUIET_PATHS = {"/health", "/ready", "/metrics"}
 
 
 def create_app(title: str) -> FastAPI:
@@ -202,6 +226,10 @@ def create_app(title: str) -> FastAPI:
                 response = JSONResponse({"detail": "Внутренняя ошибка сервера"}, status_code=500)
             response.headers["X-Request-ID"] = rid
             if request.url.path not in _QUIET_PATHS:
+                elapsed = time.perf_counter() - start
+                path = route_template(request)
+                HTTP_REQUESTS.labels(request.method, path, str(response.status_code)).inc()
+                HTTP_LATENCY.labels(request.method, path).observe(elapsed)
                 level = logging.ERROR if response.status_code >= 500 else logging.INFO
                 logger.log(
                     level,
@@ -211,7 +239,7 @@ def create_app(title: str) -> FastAPI:
                             "method": request.method,
                             "path": request.url.path,
                             "status": response.status_code,
-                            "duration_ms": round((time.perf_counter() - start) * 1000, 1),
+                            "duration_ms": round(elapsed * 1000, 1),
                         }
                     },
                 )
@@ -222,6 +250,11 @@ def create_app(title: str) -> FastAPI:
     @app.exception_handler(UpstreamError)
     async def upstream_error(_: Request, exc: UpstreamError):
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics():
+        """Метрики Prometheus. Наружу через Ingress не публикуется (белый список путей)."""
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/health", tags=["service"])
     def health():

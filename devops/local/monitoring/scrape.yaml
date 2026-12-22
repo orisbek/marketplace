@@ -1,0 +1,32 @@
+# Что собирает Prometheus в namespace marketplace.
+---
+# catalog / orders / reviews: /metrics на порту http (8000). Метка service = имя Service.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: marketplace-services
+  namespace: marketplace
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [catalog, orders, reviews]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+# PostgreSQL: экспортер CloudNativePG на порту metrics (9187) у каждого инстанса
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: mp-pg
+  namespace: marketplace
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: mp-pg
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 15s

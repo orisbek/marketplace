@@ -1,0 +1,58 @@
+# Правила оповещения (ТЗ: минимум 2). Видны в Prometheus (localhost:9090/alerts),
+# Alertmanager (localhost:9093) и Grafana (Alerting -> Alert rules).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: marketplace-alerts
+  namespace: marketplace
+spec:
+  groups:
+    - name: marketplace
+      rules:
+        # Пример из ТЗ: CPU узла > 80 % в течение 3 минут
+        - alert: NodeHighCPU
+          expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m]))) > 80
+          for: 3m
+          labels:
+            severity: warning
+          annotations:
+            summary: "CPU узла {{ $labels.instance }} выше 80 %"
+            description: "Загрузка CPU {{ $value | printf \"%.0f\" }} % дольше 3 минут."
+
+        # Доля ответов 5xx у сервиса больше 5 % (при хотя бы минимальном трафике)
+        - alert: HighHttp5xxRate
+          expr: |
+            (
+              sum by (service) (rate(http_requests_total{namespace="marketplace", status=~"5.."}[2m]))
+              /
+              sum by (service) (rate(http_requests_total{namespace="marketplace"}[2m]))
+            ) > 0.05
+            and sum by (service) (rate(http_requests_total{namespace="marketplace"}[2m])) > 0.1
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.service }}: больше 5 % ответов 5xx"
+            description: "Доля ошибок {{ $value | humanizePercentage }} за последние 2 минуты."
+
+        # БД: работает меньше 2 инстансов (упал мастер или реплика)
+        - alert: PostgresInstanceDown
+          expr: count(cnpg_collector_up{namespace="marketplace", pod=~"mp-pg-[0-9]+"} == 1) < 2 or absent(cnpg_collector_up{namespace="marketplace", pod=~"mp-pg-[0-9]+"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PostgreSQL mp-pg: работает меньше 2 инстансов"
+            description: "Кластер без реплики: следующий сбой приведёт к простою."
+
+        # HPA упёрся в максимум реплик
+        - alert: HPAAtMaxReplicas
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{namespace="marketplace"}
+              >= kube_horizontalpodautoscaler_spec_max_replicas{namespace="marketplace"}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "HPA {{ $labels.horizontalpodautoscaler }} на максимуме реплик"
+            description: "Нагрузка выше, чем может обработать максимальное число подов."

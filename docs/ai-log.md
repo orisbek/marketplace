@@ -10,3 +10,5 @@
 | 2026-12-13 | Тамирлан | Claude Code (Claude Opus 5.5) | Манифесты k8s (kustomize base + overlays dev/prod), стадии build-push и deploy в CI | Неделя: k8s и CI/CD |
 | 2026-12-22 | Диас | Claude Code (Claude Opus 5.5) | Локальный стенд в kind: CloudNativePG (primary + replica), MinIO, overlay local, скрипты up/down, проверка failover БД и presigned-загрузки | Неделя: локальный стенд вместо облака |
 | 2026-12-22 | Диас | Claude Code (Claude Opus 5.5) | Модерация фото на локальном стенде: webhook MinIO -> сервис модерации, NudeNet вместо Vision, тесты, проверка сценариев approved/rejected и очереди повторов | Неделя: локальный стенд вместо облака |
+| 2026-12-22 | Диас | Claude Code (Claude Opus 5.5) | Мониторинг на локальном стенде: метрики /metrics в сервисах, kube-prometheus-stack, Loki + Alloy, дашборд Marketplace, 4 алерта; проверка запросов дашборда, ERROR-логов и срабатывания HighHttp5xxRate | Неделя: мониторинг и логи |
+| 2026-12-22 | Диас | Claude Code (Claude Opus 5.5) | Нагрузочный тест k6 для демонстрации HPA (load.js), исправлен smoke.js (/health закрыт на ALB), прогоны на локальном стенде | Неделя: нагрузочное тестирование |
