@@ -1,0 +1,16 @@
+services:
+  k3s:
+    image: rancher/k3s:v1.32.5-k3s1
+    profiles: ["lab"]
+    privileged: true
+    hostname: mp-lab
+    command: server --disable=traefik,servicelb,local-storage --node-label topology.kubernetes.io/zone=local
+    ports:
+      - "127.0.0.1:16443:6443"
+      - "127.0.0.1:28081:30081"
+      - "127.0.0.1:28082:30082"
+      - "127.0.0.1:28083:30083"
+    tmpfs: ["/run","/var/run"]
+    volumes: ["k3s-data:/var/lib/rancher/k3s"]
+volumes:
+  k3s-data:

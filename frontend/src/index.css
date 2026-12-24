@@ -1,111 +1,129 @@
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-body {
-  margin: 0;
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
+@import "@fontsource-variable/manrope";
+@import "@fontsource-variable/playfair-display";
+* {
   box-sizing: border-box;
 }
-
+:root {
+  --paper: #fcf9f3;
+  --ink: #151310;
+  --hot: #ad390b;
+  --rule: 1px solid #29251f;
+  --pad: 2.5vw;
+  --serif: "Playfair Display Variable", Georgia, serif;
+  font:
+    15px "Manrope Variable",
+    sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+body,
 h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
+h2,
+h3 {
   margin: 0;
 }
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+svg {
+  stroke-width: 1.55;
+  flex-shrink: 0;
 }
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+  background: none;
+}
+button {
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-weight: 600;
+  transition:
+    color 0.18s,
+    background 0.18s;
+}
+button:hover,
+button[aria-current],
+.fav[aria-pressed="true"] {
+  color: var(--hot);
+}
+button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #908980;
+  padding: 11px;
+}
+select {
+  cursor: pointer;
+}
+textarea {
+  min-height: 94px;
+  resize: vertical;
+}
+form,
+label {
+  display: grid;
+  gap: 14px;
+}
+label {
+  gap: 6px;
+}
+.solid {
+  background: #100f0d;
+  color: white;
+  padding: 13px 24px;
+  min-height: 48px;
+}
+.solid:hover {
+  background: var(--hot);
+  color: white;
+}
+h1,
+h2,
+h3,
+strong,
+.logo,
+.menu {
+  font-family: var(--serif);
+  letter-spacing: -0.04em;
+}
+h2 {
+  font-size: clamp(30px, 3.05vw, 66px);
+  font-weight: 580;
+  line-height: 1.13;
+  margin: 0 0 1.8vw;
+}
+h3 {
+  font-size: 25px;
+  font-weight: 550;
+}
+strong {
+  font-size: clamp(19px, 1.6vw, 36px);
+  font-weight: 600;
+  display: block;
+  line-height: 1.2;
+  margin: 7px 0;
+  letter-spacing: -0.025em;
+}
+strong,
+p,
+h2 {
+  overflow-wrap: anywhere;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #aaa194;
+  margin: 30px 0;
 }

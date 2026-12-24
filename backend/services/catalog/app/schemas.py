@@ -53,6 +53,7 @@ class ImageOut(ORMModel):
     content_type: str | None
     moderation_status: ModerationStatus
     processed_key: str | None
+    photo_url: str | None = None
 
 
 class ProductOut(ORMModel):

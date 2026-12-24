@@ -47,3 +47,13 @@ def presign_put(key: str, content_type: str) -> str:
         )
     except (NoCredentialsError, BotoCoreError) as e:
         raise StorageNotConfigured(str(e)) from e
+
+
+def presign_get(key: str) -> str | None:
+    """Ссылка на одобренное фото действует 15 минут. Бакет остаётся приватным."""
+    bucket = os.getenv("S3_PROCESSED_BUCKET")
+    if not bucket:
+        return None
+    return _client().generate_presigned_url(
+        "get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=900
+    )

@@ -1,16 +1,13 @@
-# React + Vite
+# SÁLEM
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Витрина учебного Marketplace. Запуск из корня репозитория через `bash devops/demo.sh`. Vite проксирует /api/catalog, /api/orders и /api/reviews на loopback 18081–18083. Это локальный режим. Для production требуется отдельная точка входа с проверкой личности. Сейчас X-User-Id задаёт демонстрационный браузер.
 
-Currently, two official plugins are available:
+`npm run lint` проверяет код. `npm run build` создаёт сборку в dist. Сервер разработки и preview должны слушать только loopback.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## D Fashion
 
-## React Compiler
+Откройте http://127.0.0.1:5173/ после запуска. В macOS можно открыть Marketplace.command из корня проекта. Понадобятся Docker, Node.js и npm. Скрипт загружает демонстрационную коллекцию из devops/local/fashion.sql без перезаписи существующих записей. Изображения этой коллекции находятся в frontend/public, загруженные продавцами фото хранятся в локальном объектном хранилище.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Покупатель может искать и сортировать товары, сохранять избранное, оформить и отменить заказ. Для демонстрации доставки в разделе «Мои заказы» последовательно нажмите «Оплатить», «Отправить» и «Подтвердить доставку». После этого отзыв о товаре получит отметку о покупке. Деньги не списываются. Адрес остаётся в sessionStorage текущей вкладки.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+В разделе «Стать продавцом» добавьте товар и фото PNG, JPEG или WebP до 10 МБ. После проверки статус обновится автоматически. В магазине можно менять цену и остаток, а также архивировать товары. Идентификаторы ролей, корзина и избранное сохраняются в localStorage браузера.
