@@ -52,6 +52,9 @@ def _product_out(product: Product, viewer: uuid.UUID | None) -> ProductOut:
     if viewer != product.seller_id:
         # Покупателю - только фото, прошедшие модерацию
         out.images = [i for i in out.images if i.moderation_status == ModerationStatus.APPROVED]
+    for image in out.images:
+        if image.moderation_status == ModerationStatus.APPROVED and image.processed_key:
+            image.photo_url = storage.presign_get(image.processed_key)
     return out
 
 

@@ -1,0 +1,77 @@
+# Поверх docker-compose.yml, запуск через devops/demo.sh
+services:
+  db:
+    image: postgres:17-alpine
+    ports: !reset []
+  catalog:
+    ports: !override ["127.0.0.1:18081:8000"]
+    environment:
+      S3_RAW_BUCKET: raw-uploads
+      S3_PROCESSED_BUCKET: processed-data
+      S3_ENDPOINT_URL: http://127.0.0.1:19000
+      S3_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: uploader
+      AWS_SECRET_ACCESS_KEY: ${UPLOADER_SECRET:?}
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+  orders:
+    ports: !override ["127.0.0.1:18082:8000"]
+  reviews:
+    ports: !override ["127.0.0.1:18083:8000"]
+  moderation:
+    build:
+      context: ./backend/functions/moderation
+      dockerfile: local/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://mp:${POSTGRES_PASSWORD:?}@db:5432/mp
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_REGION: us-east-1
+      S3_PROCESSED_BUCKET: processed-data
+      AWS_ACCESS_KEY_ID: moderation
+      AWS_SECRET_ACCESS_KEY: ${MODERATION_SECRET:?}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:?}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 4s
+      retries: 15
+  minio:
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+    command: server /data
+    ports: ["127.0.0.1:19000:9000"]
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: ${ROOT_PASSWORD:?}
+      MINIO_NOTIFY_WEBHOOK_ENABLE_MODERATION: "on"
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_MODERATION: http://moderation:8080/events
+      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_MODERATION: ${WEBHOOK_TOKEN:?}
+      MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_MODERATION: /queue
+    volumes: ["objects:/data","queue:/queue"]
+    depends_on:
+      moderation:
+        condition: service_healthy
+  setup:
+    image: bitnamilegacy/minio-client@sha256:00dcc4e58ada0df45bb7d9ee435af98295f96c27c3c68292ce78ec700a87b511
+    environment:
+      MC_CONFIG_DIR: /tmp/.mc
+      ROOT_USER: admin
+      ROOT_PASSWORD: ${ROOT_PASSWORD:?}
+      UPLOADER_KEY: uploader
+      MODERATION_KEY: moderation
+      UPLOADER_SECRET: ${UPLOADER_SECRET:?}
+      MODERATION_SECRET: ${MODERATION_SECRET:?}
+    volumes: ["./devops/local/minio-setup.yaml:/setup.yaml:ro"]
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        for i in $$(seq 1 45); do mc alias set local http://minio:9000 "$$ROOT_USER" "$$ROOT_PASSWORD" && break; sleep 1; done
+        sed -n '/^              mc alias/,$$s/^              //p' /setup.yaml > /tmp/setup.sh
+        test -s /tmp/setup.sh
+        sh -e /tmp/setup.sh
+    depends_on: [minio]
+volumes:
+  objects:
+  queue:
